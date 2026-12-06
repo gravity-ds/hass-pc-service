@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 — 2026-12-07
+
+- Added the PC Agent app icon, Home Assistant brand assets and local UI favicon.
+- Added the icon to the macOS SSID helper bundle.
+- Aligned the Go module path with the GitHub repository.
+- Documented macOS Gatekeeper and Windows SmartScreen prompts.
+- Grouped Dependabot updates to reduce PR noise.
+
 ## 0.1.0 — 2026-12-07
 
 Initial public alpha.
