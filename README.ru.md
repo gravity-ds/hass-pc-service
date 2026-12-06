@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" width="96" align="right" alt="PC Agent icon">
+
 # HASS PC Service
 
 **Превращает компьютер на macOS, Windows или Linux в полноценное устройство Home Assistant.**

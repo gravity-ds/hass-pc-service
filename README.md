@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" width="96" align="right" alt="PC Agent icon">
+
 # HASS PC Service
 
 **Turn a macOS, Windows or Linux computer into a first-class Home Assistant device.**

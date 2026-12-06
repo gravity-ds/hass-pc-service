@@ -16,8 +16,9 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 rm -rf "$DEST"
-mkdir -p "$DEST/Contents/MacOS"
+mkdir -p "$DEST/Contents/MacOS" "$DEST/Contents/Resources"
 cp "$ROOT/agent/macos/Info.plist" "$DEST/Contents/Info.plist"
+cp "$ROOT/agent/macos/AppIcon.icns" "$DEST/Contents/Resources/AppIcon.icns"
 
 swiftc -O \
   -framework Cocoa \
