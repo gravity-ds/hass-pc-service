@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.1.0 — 2026-12-07
+
+Initial public alpha.
+
+- Go agent with local HTTP API, localhost settings UI and bearer-token pairing.
+- Home Assistant integration with config flow, options, reauth and diagnostics.
+- macOS sensors: CPU, memory, disk, network, battery, presence, volume,
+  microphone level, active app/title, fullscreen, microphone-in-use, audio
+  output, headphones, Wi-Fi/Ethernet and SSID.
+- Controls: lock, sleep, display off, volume, mute; opt-in shutdown/restart/logout.
+- Events and native device triggers: lock/unlock, login/logout, app
+  started/activated/closed, headphones, audio output, display.
+- Allowlisted applications, local Steam library games and RDP client launch.
+- Bilingual settings UI (English/Russian).
+- macOS SSID helper with Location Services permission.
+- CI and release workflows for macOS (Intel/Apple Silicon), Linux and Windows.

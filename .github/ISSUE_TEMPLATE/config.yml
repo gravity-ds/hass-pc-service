@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/gravity-ds/hass-pc-service#readme
+    about: Installation, pairing and configuration
+  - name: Security report
+    url: https://github.com/gravity-ds/hass-pc-service/security/advisories/new
+    about: Please report vulnerabilities privately

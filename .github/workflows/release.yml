@@ -1,0 +1,170 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Linux artifacts
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Build Linux binaries
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p ../dist
+          version="${VERSION#v}"
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+              go build -trimpath -ldflags "-s -w -X main.version=$version" \
+              -o "../dist/pc-agent-linux-$arch" ./cmd/pc-agent
+            tar -czf "../dist/pc-agent-linux-$arch.tar.gz" -C ../dist "pc-agent-linux-$arch"
+            rm "../dist/pc-agent-linux-$arch"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: Windows artifacts
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: agent
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Build Windows binaries
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path ..\dist | Out-Null
+          $version = $env:VERSION -replace '^v', ''
+          foreach ($arch in @("amd64", "arm64")) {
+            $env:CGO_ENABLED = "0"
+            $env:GOOS = "windows"
+            $env:GOARCH = $arch
+            $binary = "..\dist\pc-agent-windows-$arch.exe"
+            go build -trimpath -ldflags "-s -w -X main.version=$version" -o $binary ./cmd/pc-agent
+            Compress-Archive -Path $binary -DestinationPath "..\dist\pc-agent-windows-$arch.zip" -Force
+            Remove-Item $binary -Force
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: amd64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Build agent
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p ../dist
+          version="${VERSION#v}"
+          CGO_ENABLED=1 GOOS=darwin GOARCH="${{ matrix.arch }}" \
+            go build -trimpath -ldflags "-s -w -X main.version=$version" \
+            -o ../dist/pc-agent ./cmd/pc-agent
+      - name: Build SSID helper
+        run: |
+          set -euo pipefail
+          SSID_HELPER_APP="$RUNNER_TEMP/SSIDHelper.app" ../scripts/build-ssid-helper.sh
+      - name: Package
+        run: |
+          set -euo pipefail
+          mkdir -p "../dist/macos-${{ matrix.arch }}"
+          cp ../dist/pc-agent "../dist/macos-${{ matrix.arch }}/pc-agent"
+          cp -R "$RUNNER_TEMP/SSIDHelper.app" "../dist/macos-${{ matrix.arch }}/SSIDHelper.app"
+          cp ../README.md "../dist/macos-${{ matrix.arch }}/README.md"
+          tar -czf "../dist/pc-agent-macos-${{ matrix.arch }}.tar.gz" \
+            -C "../dist/macos-${{ matrix.arch }}" .
+          rm -rf "../dist/macos-${{ matrix.arch }}" ../dist/pc-agent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-${{ matrix.arch }}
+          path: dist/pc-agent-macos-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  integration:
+    name: HACS integration artifact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package integration
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cd custom_components
+          zip -r ../dist/pc_agent.zip pc_agent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-integration
+          path: dist/pc_agent.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: [linux, windows, macos, integration]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum *.tar.gz *.zip > checksums.txt
+          cat checksums.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

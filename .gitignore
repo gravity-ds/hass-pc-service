@@ -1,0 +1,14 @@
+.DS_Store
+*.log
+
+# Go agent
+agent/pc-agent
+agent/dist/
+agent/*.test
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/

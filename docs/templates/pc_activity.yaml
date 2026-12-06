@@ -1,0 +1,96 @@
+# PC Agent composite sensors for Home Assistant.
+#
+# Put this under `template:` in configuration.yaml, or create equivalent
+# Template helpers in the UI. Replace `your_pc` with your device's
+# entity slug.
+#
+# Raw values come from the agent; these are only convenient compositions.
+
+template:
+  - binary_sensor:
+      - name: "PC On Air"
+        unique_id: pc_on_air
+        state: >-
+          {{ is_state('binary_sensor.your_pc_microphone_in_use', 'on') }}
+        delay_off: "00:00:15"
+
+      - name: "PC In Meeting"
+        unique_id: pc_in_meeting
+        state: >-
+          {% set app = state_attr('sensor.your_pc_active_app', 'app_id') | default('') %}
+          {% set title = states('sensor.your_pc_active_window_title') | lower %}
+          {{ is_state('binary_sensor.your_pc_microphone_in_use', 'on')
+             and (app in [
+                    'us.zoom.xos',
+                    'com.microsoft.teams2',
+                    'com.tinyspeck.slackmacgap',
+                    'com.hnc.Discord',
+                    'com.apple.FaceTime'
+                  ]
+                  or 'zoom' in title
+                  or 'google meet' in title
+                  or 'teams' in title) }}
+        delay_off: "00:01:00"
+
+      - name: "PC Gaming"
+        unique_id: pc_gaming
+        state: >-
+          {% set app = state_attr('sensor.your_pc_active_app', 'app_id') | default('') %}
+          {{ app in [
+                'com.valvesoftware.steam',
+                'com.epicgames.EpicGamesLauncher',
+                'com.blizzard.BattleNet'
+              ]
+             or (is_state('binary_sensor.your_pc_fullscreen', 'on')
+                 and app not in [
+                   'com.microsoft.VSCode',
+                   'com.apple.Safari',
+                   'com.google.Chrome',
+                   'com.apple.finder'
+                 ]) }}
+        delay_off: "00:05:00"
+
+      - name: "PC On Home Wi-Fi"
+        unique_id: pc_on_home_wifi
+        state: >-
+          {{ is_state('sensor.your_pc_wi_fi_ssid', 'your_wifi_ssid') }}
+
+      - name: "PC Rendering"
+        unique_id: pc_rendering
+        state: >-
+          {{ states('sensor.your_pc_cpu_usage') | float(0) > 80 }}
+        delay_on: "00:02:00"
+        delay_off: "00:02:00"
+
+  - sensor:
+      - name: "PC Activity"
+        unique_id: pc_activity
+        icon: >-
+          {% if is_state('binary_sensor.pc_in_meeting', 'on') %}mdi:video
+          {% elif is_state('binary_sensor.pc_gaming', 'on') %}mdi:gamepad
+          {% elif is_state('binary_sensor.pc_rendering', 'on') %}mdi:render
+          {% else %}mdi:account{% endif %}
+        state: >-
+          {% if is_state('binary_sensor.pc_in_meeting', 'on') %}meeting
+          {% elif is_state('binary_sensor.pc_gaming', 'on') %}gaming
+          {% elif is_state('binary_sensor.pc_rendering', 'on') %}rendering
+          {% elif is_state('sensor.your_pc_active_app', 'unknown') %}idle
+          {% else %}working{% endif %}
+
+# Example automation using a native device trigger. Pick the trigger in the UI
+# instead if you prefer; this is the YAML equivalent.
+#
+# automation:
+#   - alias: "Notify when Zoom starts"
+#     triggers:
+#       - trigger: device
+#         domain: pc_agent
+#         device_id: <your-device-id>
+#         type: app_started
+#     conditions:
+#       - condition: template
+#         value_template: "{{ trigger.app_id == 'us.zoom.xos' }}"
+#     actions:
+#       - action: light.turn_on
+#         target:
+#           entity_id: light.desk

@@ -1,0 +1,416 @@
+// Package ui serves the localhost-only settings and pairing page.
+package ui
+
+import (
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/pc-agent/pc-agent/internal/collect"
+	"github.com/pc-agent/pc-agent/internal/config"
+	"github.com/pc-agent/pc-agent/internal/pairing"
+	"github.com/pc-agent/pc-agent/internal/state"
+)
+
+type Server struct {
+	store     *config.Store
+	pairing   *pairing.Manager
+	collector *collect.Collector
+	version   string
+	logger    *slog.Logger
+}
+
+func New(store *config.Store, pairingManager *pairing.Manager, collector *collect.Collector, version string, logger *slog.Logger) *Server {
+	return &Server{store: store, pairing: pairingManager, collector: collector, version: version, logger: logger}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /", s.index)
+	mux.HandleFunc("POST /pair/start", s.startPairing)
+	mux.HandleFunc("POST /tokens/revoke", s.revokeToken)
+	mux.HandleFunc("POST /actions", s.saveActions)
+	mux.HandleFunc("POST /microphone", s.saveMicrophone)
+	mux.HandleFunc("POST /window", s.saveWindow)
+	mux.HandleFunc("POST /window/accessibility", s.requestAccessibility)
+	mux.HandleFunc("POST /apps/add", s.addApplication)
+	mux.HandleFunc("POST /apps/remove", s.removeApplication)
+	mux.HandleFunc("POST /rdp", s.saveRDP)
+	mux.HandleFunc("POST /language", s.saveLanguage)
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	return s.withLocalOrigin(mux)
+}
+
+// withLocalOrigin blocks cross-site form posts to the unauthenticated local UI.
+// Browsers send Origin on POST, so a random website cannot flip security
+// settings on localhost. Non-browser clients without Origin are still allowed.
+func formatUptime(seconds uint64, lang string) string {
+	if seconds == 0 {
+		return "—"
+	}
+	day, hour, minute := translate(lang, "days_short"), translate(lang, "hours_short"), translate(lang, "minutes_short")
+	days := seconds / 86400
+	hours := (seconds % 86400) / 3600
+	minutes := (seconds % 3600) / 60
+	switch {
+	case days > 0:
+		return fmt.Sprintf("%d%s %d%s %d%s", days, day, hours, hour, minutes, minute)
+	case hours > 0:
+		return fmt.Sprintf("%d%s %d%s", hours, hour, minutes, minute)
+	default:
+		return fmt.Sprintf("%d%s", minutes, minute)
+	}
+}
+
+func formatBattery(battery *state.Battery, lang string) string {
+	if battery == nil {
+		return "—"
+	}
+	key := "battery_" + strings.ToLower(strings.ReplaceAll(battery.State, " ", "_"))
+	label := translate(lang, key)
+	if label == key {
+		label = battery.State
+	}
+	return fmt.Sprintf("%.0f%% · %s", battery.Percent, label)
+}
+
+func formatNetwork(network state.Network) string {
+	label := ""
+	switch network.Type {
+	case "wifi":
+		label = "Wi-Fi"
+	case "ethernet":
+		label = "Ethernet"
+	case "other":
+		label = "Other"
+	}
+	if label == "" {
+		return "—"
+	}
+	if network.Type == "wifi" && network.SSID != "" {
+		label += " · " + network.SSID
+	}
+	if network.VPN {
+		label += " · VPN"
+	}
+	return label
+}
+
+func (s *Server) withLocalOrigin(next http.Handler) http.Handler {
+	port := s.store.Snapshot().UIPort
+	allowed := map[string]bool{
+		fmt.Sprintf("http://127.0.0.1:%d", port): true,
+		fmt.Sprintf("http://localhost:%d", port): true,
+		fmt.Sprintf("http://[::1]:%d", port):     true,
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if origin := r.Header.Get("Origin"); origin != "" && !allowed[origin] {
+				http.Error(w, "cross-origin request blocked", http.StatusForbidden)
+				return
+			}
+		}
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		next.ServeHTTP(w, r)
+	})
+}
+
+type clientView struct {
+	ID      string
+	Name    string
+	Created string
+}
+
+type actionView struct {
+	Key     string
+	Label   string
+	Enabled bool
+}
+
+type applicationView struct {
+	ID      string
+	Name    string
+	Command string
+	Args    string
+	Icon    string
+}
+
+var actionDefinitions = []struct {
+	Key      string
+	LabelKey string
+}{
+	{"lock", "action_lock"},
+	{"sleep", "action_sleep"},
+	{"monitor_off", "action_monitor_off"},
+	{"logout", "action_logout"},
+	{"shutdown", "action_shutdown"},
+	{"restart", "action_restart"},
+}
+
+type pageData struct {
+	Lang           string
+	T              map[string]string
+	DeviceID       string
+	DeviceName     string
+	Version        string
+	APIPort        int
+	UIPort         int
+	PairingActive  bool
+	PairingCode    string
+	PairingExpires string
+	Clients        []clientView
+	Actions        []actionView
+	Applications   []applicationView
+	RDPHost        string
+	State          state.State
+	Uptime         string
+	Battery        string
+	Network        string
+	Now            string
+
+	MicrophoneSupported bool
+	MicrophoneEnabled   bool
+	MicrophoneRunning   bool
+	MicrophoneError     string
+
+	WindowAppEnabled     bool
+	WindowTitleEnabled   bool
+	AccessibilityGranted bool
+}
+
+func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Snapshot()
+	active, expires := s.pairing.Status()
+	clients := make([]clientView, 0, len(cfg.Tokens))
+	for id, record := range cfg.Tokens {
+		clients = append(clients, clientView{
+			ID:      id,
+			Name:    record.Name,
+			Created: record.CreatedAt.Local().Format("2006-01-02 15:04"),
+		})
+	}
+
+	lang := cfg.Language
+	actions := make([]actionView, 0, len(actionDefinitions))
+	for _, definition := range actionDefinitions {
+		actions = append(actions, actionView{
+			Key:     definition.Key,
+			Label:   translate(lang, definition.LabelKey),
+			Enabled: cfg.DangerousActions[definition.Key],
+		})
+	}
+	applications := make([]applicationView, 0, len(cfg.Applications))
+	for _, app := range cfg.Applications {
+		applications = append(applications, applicationView{
+			ID:      app.ID,
+			Name:    app.Name,
+			Command: app.Command,
+			Args:    strings.Join(app.Args, "\n"),
+			Icon:    app.Icon,
+		})
+	}
+
+	microphoneRunning, microphoneErr := s.collector.MicrophoneStatus()
+	if queryErr := r.URL.Query().Get("mic_error"); queryErr != "" {
+		microphoneErr = queryErr
+	}
+	_, _, accessibility := s.collector.WindowTrackingStatus()
+	snapshot := s.collector.Snapshot()
+	data := pageData{
+		Lang:          lang,
+		T:             translations(lang),
+		DeviceID:      cfg.DeviceID,
+		DeviceName:    cfg.DeviceName,
+		Version:       s.version,
+		APIPort:       cfg.APIPort,
+		UIPort:        cfg.UIPort,
+		PairingActive: active,
+		Clients:       clients,
+		Actions:       actions,
+		Applications:  applications,
+		RDPHost:       cfg.RDPHost,
+		State:         snapshot,
+		Uptime:        formatUptime(snapshot.UptimeSeconds, lang),
+		Battery:       formatBattery(snapshot.Battery, lang),
+		Network:       formatNetwork(snapshot.Network),
+		Now:           time.Now().Format("2006-01-02 15:04:05"),
+
+		MicrophoneSupported: s.collector.MicrophoneSupported(),
+		MicrophoneEnabled:   cfg.MicrophoneEnabled,
+		MicrophoneRunning:   microphoneRunning,
+		MicrophoneError:     microphoneErr,
+
+		WindowAppEnabled:     cfg.WindowAppEnabled,
+		WindowTitleEnabled:   cfg.WindowTitleEnabled,
+		AccessibilityGranted: accessibility,
+	}
+	if active {
+		data.PairingExpires = expires.Local().Format("15:04:05")
+		if code, ok := s.pairing.Code(); ok {
+			data.PairingCode = code
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := pageTemplate.Execute(w, data); err != nil {
+		s.logger.Error("render UI", "error", err)
+	}
+}
+
+func (s *Server) startPairing(w http.ResponseWriter, r *http.Request) {
+	code, expires := s.pairing.Start()
+	s.logger.Info("pairing code generated", "code", code, "expires", expires.Format(time.RFC3339))
+	http.Redirect(w, r, "/#connection", http.StatusSeeOther)
+}
+
+func (s *Server) addApplication(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	var args []string
+	for _, line := range strings.Split(r.FormValue("args"), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			args = append(args, line)
+		}
+	}
+	if _, err := s.store.AddApplication(
+		r.FormValue("name"),
+		r.FormValue("command"),
+		args,
+		r.FormValue("icon"),
+	); err != nil {
+		s.logger.Error("add application", "error", err)
+		http.Error(w, "could not add application", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/#applications", http.StatusSeeOther)
+}
+
+func (s *Server) removeApplication(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if id := r.FormValue("id"); id != "" {
+		if err := s.store.RemoveApplication(id); err != nil {
+			s.logger.Error("remove application", "error", err)
+			http.Error(w, "could not remove application", http.StatusInternalServerError)
+			return
+		}
+	}
+	http.Redirect(w, r, "/#applications", http.StatusSeeOther)
+}
+
+func (s *Server) saveRDP(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.SetRDPHost(r.FormValue("host")); err != nil {
+		s.logger.Error("save RDP host", "error", err)
+		http.Error(w, "could not save RDP host", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/#remote", http.StatusSeeOther)
+}
+
+func (s *Server) saveWindow(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	appEnabled := r.FormValue("app") == "on"
+	titleEnabled := r.FormValue("title") == "on"
+	if titleEnabled {
+		appEnabled = true
+	}
+	s.collector.SetWindowTracking(appEnabled, titleEnabled)
+	if err := s.store.SetWindowTracking(appEnabled, titleEnabled); err != nil {
+		s.logger.Error("save window tracking", "error", err)
+		http.Error(w, "could not save window tracking", http.StatusInternalServerError)
+		return
+	}
+	if titleEnabled && !s.collector.AccessibilityGranted() {
+		s.collector.RequestAccessibility()
+	}
+	http.Redirect(w, r, "/#sensors", http.StatusSeeOther)
+}
+
+func (s *Server) requestAccessibility(w http.ResponseWriter, r *http.Request) {
+	s.collector.RequestAccessibility()
+	http.Redirect(w, r, "/#sensors", http.StatusSeeOther)
+}
+
+func (s *Server) saveMicrophone(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	enabled := r.FormValue("enabled") == "on"
+	if err := s.collector.SetMicrophoneEnabled(enabled); err != nil {
+		http.Redirect(w, r, "/?mic_error="+url.QueryEscape(err.Error())+"#sensors", http.StatusSeeOther)
+		return
+	}
+	if err := s.store.SetMicrophoneEnabled(enabled); err != nil {
+		s.logger.Error("save microphone setting", "error", err)
+		http.Error(w, "could not save microphone setting", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/#sensors", http.StatusSeeOther)
+}
+
+func (s *Server) saveActions(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	selected := map[string]bool{}
+	for _, action := range r.Form["action"] {
+		selected[action] = true
+	}
+	for _, definition := range actionDefinitions {
+		if err := s.store.SetActionAllowed(definition.Key, selected[definition.Key]); err != nil {
+			s.logger.Error("save action setting", "action", definition.Key, "error", err)
+			http.Error(w, "could not save action settings", http.StatusInternalServerError)
+			return
+		}
+	}
+	http.Redirect(w, r, "/#actions", http.StatusSeeOther)
+}
+
+func (s *Server) saveLanguage(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.SetLanguage(r.FormValue("lang")); err != nil {
+		s.logger.Error("save language", "error", err)
+		http.Error(w, "could not save language", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/#general", http.StatusSeeOther)
+}
+
+func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	id := r.FormValue("id")
+	if id != "" {
+		if err := s.store.RemoveToken(id); err != nil {
+			s.logger.Error("revoke token", "error", err)
+			http.Error(w, "could not revoke token", http.StatusInternalServerError)
+			return
+		}
+		s.logger.Info("revoked paired client", "client_id", id)
+	}
+	http.Redirect(w, r, "/#connection", http.StatusSeeOther)
+}

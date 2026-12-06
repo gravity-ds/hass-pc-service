@@ -1,0 +1,67 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to PC Agent",
+        "description": "Enter the address of the PC Agent and the pairing code shown in its local settings page.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "code": "Pairing code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect to PC Agent",
+        "description": "The token for {host} was rejected. Generate a new pairing code in the PC Agent settings and enter it here.",
+        "data": {
+          "code": "Pairing code"
+        }
+      },
+      "reconfigure": {
+        "title": "Change PC Agent address",
+        "description": "Update the host or port without pairing again.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to PC Agent. Check the address and that the agent is running.",
+      "invalid_code": "The pairing code is invalid, expired, or pairing is not active.",
+      "too_many_attempts": "Too many pairing attempts. Generate a new code and try again.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This PC Agent is already configured.",
+      "wrong_device": "The pairing code belongs to a different PC Agent device."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "PC Agent options",
+        "data": {
+          "scan_interval": "Polling interval (seconds)",
+          "mic_scan_interval": "Microphone polling interval (seconds)"
+        }
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "locked": "Screen locked",
+      "unlocked": "Screen unlocked",
+      "logged_in": "User logged in",
+      "logged_out": "User logged out",
+      "app_started": "Application started",
+      "app_activated": "Application activated",
+      "app_closed": "Application closed",
+      "headphones_connected": "Headphones connected",
+      "headphones_disconnected": "Headphones disconnected",
+      "audio_output_changed": "Audio output changed",
+      "display_on": "Display turned on",
+      "display_off": "Display turned off"
+    }
+  }
+}

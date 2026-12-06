@@ -1,0 +1,145 @@
+# PC Agent architecture
+
+## Decision
+
+Use a **dedicated Home Assistant custom integration** (distributed via HACS) and
+a **Go desktop agent**. Home Assistant polls the agent over the local network;
+the agent does not store Home Assistant credentials.
+
+This was chosen over MQTT discovery because the goal is a native integration
+card, one device, a real `media_player` entity, config/diagnostics/repairs, and
+device triggers/actions. MQTT is simpler on the HA side but cannot provide a
+`media_player` entity and puts the device under the MQTT integration.
+
+## Topology
+
+```text
+┌────────────────────┐         HTTP (LAN)          ┌──────────────────────┐
+│ PC Agent (Go)      │ ◀──── poll / commands ───── │ Home Assistant       │
+│  API :8765         │                             │ custom_components/   │
+│  UI 127.0.0.1:8766 │ ───── state / events ─────▶ │ pc_agent             │
+└────────────────────┘                             └──────────────────────┘
+```
+
+- HA → agent: `GET /state`, `POST /actions/*`, `POST /notify`, long-poll
+  `GET /events`.
+- Agent → HA: nothing initiated; HA polls.
+- Pairing: user opens the localhost UI, generates a 6-digit code, enters it in
+  the HA config flow. The agent returns a bearer token; only its hash is stored.
+- mDNS (`_pcagent._tcp`) is planned; manual host/port works today.
+
+### Why polling, not push?
+
+Commands need an HA → PC path anyway, so the PC must be reachable. Local polling
+is the standard HA pattern, survives restarts, and keeps HA credentials off the
+PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
+
+## Agent (Go)
+
+- Single binary, no Electron/Tauri. Local settings UI is embedded HTML.
+- Sampling intervals: fast (presence/idle), normal (CPU/memory/network), slow
+  (disk/battery); event-driven sources later.
+- Platform code is split by build tags:
+  - `platform_darwin.go`: CoreGraphics idle/lock/display, `pmset`, `osascript`.
+  - `platform_linux.go`: `logind`, `systemctl`, `xset`, `notify-send`.
+  - `platform_windows.go`: `GetLastInputInfo`, `LockWorkStation`, `shutdown.exe`.
+- State model lives in `internal/state`; the collector replaces snapshots under
+  a mutex, so API reads are cheap and race-free.
+- Microphone level uses `internal/microphone` (malgo/miniaudio): 16 kHz mono
+  S16, RMS mapped from -60..0 dBFS to 0..100%, fast attack/slow release. It is
+  started only when enabled.
+- Pairing manager: 6 digits, 10 min TTL, 5 attempts, constant-time compare.
+- Config: JSON, 0600, atomic rename; device UUID and token hashes only.
+
+### Planned agent work
+
+1. Tray icon and autostart per OS.
+2. mDNS/zeroconf advertisement.
+3. Volume/mute on Linux (PulseAudio/PipeWire) and Windows (Core Audio).
+4. Media metadata/control: MPRIS, SMTC, MediaRemote.
+5. Event sources: session lock/login/logout, suspend/resume, display on/off.
+6. Toast notifications with actions on Windows/macOS/Linux.
+7. TLS with self-signed cert + pinning.
+8. Installers, code signing/notarization, update checks.
+
+## Home Assistant integration
+
+- `DataUpdateCoordinator` polling `/state`; default 2 s, configurable 1–60 s.
+  A second, fast coordinator polls `/microphone` every 1 s (1–10 s) so the
+  microphone level is not limited by the general state cadence.
+- One device: `identifiers={(DOMAIN, device_id)}`, manufacturer `PC Agent`,
+  model `os · arch`, `configuration_url` to the local UI.
+- Platforms: `sensor`, `binary_sensor`, `button`, `number`, `switch`, `notify`;
+  `media_player`, `event`, `update`, `device_trigger`, `device_action` planned.
+- Capabilities from `/info` decide which entities are created; hardware changes
+  trigger an entry reload.
+- Config flow: host, port, pairing code. Reauth uses a new code. Options: poll
+  interval.
+- Diagnostics redact the token.
+
+### Events and device triggers
+
+The agent keeps a 200-event ring buffer and serves `GET /events?since=&wait=`.
+HA starts with `since=-1` to get the latest cursor without replaying history,
+then long-polls. Event entities group the streams (`session`, `app`, `audio`,
+`power`), and `device_trigger.py` exposes native automation triggers such as
+`locked`, `app_started`, and `headphones_connected`. App events carry
+`app_id`/`app_name`; title content is never put in events.
+
+### Entity plan
+
+| Entity | Source | Notes |
+| --- | --- | --- |
+| CPU / memory / disk / network | agent | measurement sensors |
+| uptime | agent | duration, total_increasing |
+| battery | agent | percentage + charging binary sensor |
+| presence | idle time | occupancy, key for lighting/media automations |
+| locked / display on | platform | binary sensors |
+| volume / mute | platform | number + switch |
+| microphone level | miniaudio/malgo | opt-in RMS %, dBFS attribute; keeps the mic open |
+| active app / window title | CGWindowList + optional AX fallback | opt-in; titles work without Accessibility on the test Mac |
+| fullscreen | CGWindowList bounds | opt-in with window tracking |
+| microphone in use | CoreAudio DeviceIsRunningSomewhere | does not open the mic or light the indicator |
+| audio output / headphones | CoreAudio default output | state + transition events |
+| network type | `ipconfig getsummary` + hardware ports | wifi/ethernet, gateway, VPN flag |
+| Wi-Fi SSID | SSIDHelper.app (CoreWLAN + Location) | macOS redacts SSID for CLI clients |
+| allowlisted apps | `exec` without shell | buttons/services only by app id |
+| Steam games | local `appmanifest_*.acf` | `steam://rungameid/<id>` |
+| RDP client | Windows App / mstsc / xfreerdp | client launch only; no server enable |
+| lock/sleep/shutdown/restart/display off | platform | buttons, dangerous actions opt-in |
+| notification | platform | notify entity |
+| media_player | platform | planned; play/pause/next/prev/metadata/cover art |
+| session/power/display events | platform | planned event entity + device triggers |
+| update | GitHub releases | planned |
+
+## Security model
+
+- API: bearer token, SHA-256 at rest, constant-time compare; pairing code
+  rate-limited and expiring.
+- UI: localhost only; LAN API should be restricted by firewall/VLAN.
+- Dangerous actions disabled by default; named actions only, no arbitrary shell
+  from Home Assistant.
+- Microphone capture is opt-in, off by default, and controlled from the
+  localhost UI. It keeps the capture device open while enabled.
+- Agent runs as the logged-in user; no elevation.
+- TLS + certificate pinning planned; until then use a trusted LAN or VPN.
+
+## Milestones
+
+- **M0 (done):** Go API, pairing, macOS sensors/controls, HA config flow,
+  coordinator, sensors/binary sensors/buttons/number/switch/notify, tests.
+- **M1:** Linux and Windows parity for sensors/controls; events; mDNS; tray;
+  installers; CI; HACS custom release.
+- **M2:** `media_player`, notification actions, device triggers/actions,
+  diagnostics/repairs polish, TLS, macOS beta hardening.
+- **M3:** cover art/TTS, active app, update entity, HACS default.
+
+## Known limitations
+
+- HA must reach the PC; remote/Nabu Casa setups need VPN or a route.
+- macOS: shutdown/restart may prompt or require a helper; Accessibility
+  permissions are needed for some future sensors; notarization is required for
+  smooth distribution.
+- Wayland active-window detection is compositor-specific; not in M0.
+- Temperatures/GPU/fans often require elevated helpers; deferred.
+- No control before a user logs in; a service/session helper is future work.

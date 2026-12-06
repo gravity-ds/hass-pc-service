@@ -1,0 +1,67 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Подключение к PC Agent",
+        "description": "Укажите адрес PC Agent и код сопряжения со страницы настроек агента.",
+        "data": {
+          "host": "Хост",
+          "port": "Порт",
+          "code": "Код сопряжения"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Переподключение к PC Agent",
+        "description": "Токен для {host} отклонён. Сгенерируйте новый код в настройках PC Agent и введите его здесь.",
+        "data": {
+          "code": "Код сопряжения"
+        }
+      },
+      "reconfigure": {
+        "title": "Изменить адрес PC Agent",
+        "description": "Обновите хост или порт без повторного сопряжения.",
+        "data": {
+          "host": "Хост",
+          "port": "Порт"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Не удалось подключиться к PC Agent. Проверьте адрес и что агент запущен.",
+      "invalid_code": "Код неверный, истёк или сопряжение не включено.",
+      "too_many_attempts": "Слишком много попыток. Сгенерируйте новый код и повторите.",
+      "unknown": "Неизвестная ошибка."
+    },
+    "abort": {
+      "already_configured": "Этот PC Agent уже добавлен.",
+      "wrong_device": "Код принадлежит другому устройству PC Agent."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Параметры PC Agent",
+        "data": {
+          "scan_interval": "Интервал опроса (секунды)",
+          "mic_scan_interval": "Интервал опроса микрофона (секунды)"
+        }
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "locked": "Экран заблокирован",
+      "unlocked": "Экран разблокирован",
+      "logged_in": "Пользователь вошёл",
+      "logged_out": "Пользователь вышел",
+      "app_started": "Приложение запущено",
+      "app_activated": "Приложение активировано",
+      "app_closed": "Приложение закрыто",
+      "headphones_connected": "Наушники подключены",
+      "headphones_disconnected": "Наушники отключены",
+      "audio_output_changed": "Аудиовыход изменён",
+      "display_on": "Дисплей включён",
+      "display_off": "Дисплей выключен"
+    }
+  }
+}
