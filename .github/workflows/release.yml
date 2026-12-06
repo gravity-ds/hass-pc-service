@@ -20,8 +20,8 @@ jobs:
       run:
         working-directory: agent
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.sum
@@ -39,7 +39,7 @@ jobs:
             tar -czf "../dist/pc-agent-linux-$arch.tar.gz" -C ../dist "pc-agent-linux-$arch"
             rm "../dist/pc-agent-linux-$arch"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: dist/*.tar.gz
@@ -53,8 +53,8 @@ jobs:
         working-directory: agent
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.sum
@@ -74,7 +74,7 @@ jobs:
             Compress-Archive -Path $binary -DestinationPath "..\dist\pc-agent-windows-$arch.zip" -Force
             Remove-Item $binary -Force
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: dist/*.zip
@@ -95,8 +95,8 @@ jobs:
       run:
         working-directory: agent
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.sum
@@ -124,7 +124,7 @@ jobs:
           tar -czf "../dist/pc-agent-macos-${{ matrix.arch }}.tar.gz" \
             -C "../dist/macos-${{ matrix.arch }}" .
           rm -rf "../dist/macos-${{ matrix.arch }}" ../dist/pc-agent
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos-${{ matrix.arch }}
           path: dist/pc-agent-macos-${{ matrix.arch }}.tar.gz
@@ -134,14 +134,14 @@ jobs:
     name: HACS integration artifact
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Package integration
         run: |
           set -euo pipefail
           mkdir -p dist
           cd custom_components
           zip -r ../dist/pc_agent.zip pc_agent
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-integration
           path: dist/pc_agent.zip
@@ -152,7 +152,7 @@ jobs:
     needs: [linux, windows, macos, integration]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           path: dist
@@ -163,7 +163,7 @@ jobs:
           cd dist
           sha256sum *.tar.gz *.zip > checksums.txt
           cat checksums.txt
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           generate_release_notes: true
