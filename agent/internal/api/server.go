@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pc-agent/pc-agent/internal/collect"
-	"github.com/pc-agent/pc-agent/internal/config"
-	"github.com/pc-agent/pc-agent/internal/events"
-	"github.com/pc-agent/pc-agent/internal/pairing"
-	"github.com/pc-agent/pc-agent/internal/platform"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/collect"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/config"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/events"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/pairing"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/platform"
 )
 
 const APIVersion = 1

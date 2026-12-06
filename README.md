@@ -102,10 +102,19 @@ details, also launch `SSIDHelper.app` and allow Location Services for
 **PC Agent SSID**. The helper stays local and writes only the current network
 name to the agent's config directory.
 
+The release is not notarized yet. If macOS blocks the first launch, allow
+`pc-agent` in **System Settings → Privacy & Security**, or remove the quarantine
+attribute:
+
+```bash
+xattr -d com.apple.quarantine ./pc-agent
+```
+
 **Windows**
 
 Unzip the release and run `pc-agent.exe`. Allow the executable through the
-firewall when Windows asks.
+firewall when Windows asks. SmartScreen may warn about the unsigned binary;
+choose **More info → Run anyway**.
 
 **Linux**
 
@@ -254,12 +263,20 @@ curl -s http://192.168.1.50:8765/api/v1/state \
 
 ## Development
 
-Requirements: Go 1.25+, Python 3.13 for integration tests.
+Requirements: Go 1.26+, Python 3.13 for integration tests.
 
 ```bash
 cd agent
 go test ./...
 go vet ./...
+```
+
+Or from the repository root:
+
+```bash
+make test
+make lint
+make build
 ```
 
 Integration tests:

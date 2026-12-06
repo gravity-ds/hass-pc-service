@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pc-agent/pc-agent/internal/collect"
-	"github.com/pc-agent/pc-agent/internal/config"
-	"github.com/pc-agent/pc-agent/internal/pairing"
-	"github.com/pc-agent/pc-agent/internal/state"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/collect"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/config"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/pairing"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/state"
 )
 
 type Server struct {

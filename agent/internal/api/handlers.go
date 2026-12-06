@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pc-agent/pc-agent/internal/auth"
-	"github.com/pc-agent/pc-agent/internal/events"
-	"github.com/pc-agent/pc-agent/internal/launcher"
-	"github.com/pc-agent/pc-agent/internal/pairing"
-	"github.com/pc-agent/pc-agent/internal/platform"
-	"github.com/pc-agent/pc-agent/internal/steam"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/auth"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/events"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/launcher"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/pairing"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/platform"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/steam"
 )
 
 const maxBodyBytes = 64 * 1024

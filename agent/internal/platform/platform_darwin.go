@@ -41,7 +41,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pc-agent/pc-agent/internal/state"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/state"
 )
 
 // Actions returns the actions this platform can perform.

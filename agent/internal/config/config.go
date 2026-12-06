@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pc-agent/pc-agent/internal/auth"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/auth"
 )
 
 const (

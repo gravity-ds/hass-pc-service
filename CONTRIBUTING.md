@@ -4,7 +4,7 @@ Thanks for helping with HASS PC Service.
 
 ## Development setup
 
-Requirements: Go 1.25+, Python 3.13, and (for macOS work) Xcode command line tools.
+Requirements: Go 1.26+, Python 3.13, and (for macOS work) Xcode command line tools.
 
 ```bash
 cd agent

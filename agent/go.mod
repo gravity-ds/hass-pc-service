@@ -1,4 +1,4 @@
-module github.com/pc-agent/pc-agent
+module github.com/gravity-ds/hass-pc-service/agent
 
 go 1.26.0
 

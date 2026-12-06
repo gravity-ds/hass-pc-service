@@ -14,12 +14,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pc-agent/pc-agent/internal/api"
-	"github.com/pc-agent/pc-agent/internal/collect"
-	"github.com/pc-agent/pc-agent/internal/config"
-	"github.com/pc-agent/pc-agent/internal/events"
-	"github.com/pc-agent/pc-agent/internal/pairing"
-	"github.com/pc-agent/pc-agent/internal/ui"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/api"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/collect"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/config"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/events"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/pairing"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/ui"
 )
 
 var version = "0.1.0"

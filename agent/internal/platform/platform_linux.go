@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/distatus/battery"
-	"github.com/pc-agent/pc-agent/internal/state"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/state"
 )
 
 func Actions() []string {

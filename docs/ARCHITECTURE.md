@@ -38,7 +38,8 @@ PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
 
 - Single binary, no Electron/Tauri. Local settings UI is embedded HTML.
 - Sampling intervals: fast (presence/idle), normal (CPU/memory/network), slow
-  (disk/battery); event-driven sources later.
+  (disk/battery). Session, app, audio and display changes are pushed to the
+  event bus immediately.
 - Platform code is split by build tags:
   - `platform_darwin.go`: CoreGraphics idle/lock/display, `pmset`, `osascript`.
   - `platform_linux.go`: `logind`, `systemctl`, `xset`, `notify-send`.
@@ -57,7 +58,7 @@ PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
 2. mDNS/zeroconf advertisement.
 3. Volume/mute on Linux (PulseAudio/PipeWire) and Windows (Core Audio).
 4. Media metadata/control: MPRIS, SMTC, MediaRemote.
-5. Event sources: session lock/login/logout, suspend/resume, display on/off.
+5. Suspend/resume events and full session/display coverage on Windows and Linux.
 6. Toast notifications with actions on Windows/macOS/Linux.
 7. TLS with self-signed cert + pinning.
 8. Installers, code signing/notarization, update checks.
@@ -69,12 +70,14 @@ PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
   microphone level is not limited by the general state cadence.
 - One device: `identifiers={(DOMAIN, device_id)}`, manufacturer `PC Agent`,
   model `os · arch`, `configuration_url` to the local UI.
-- Platforms: `sensor`, `binary_sensor`, `button`, `number`, `switch`, `notify`;
-  `media_player`, `event`, `update`, `device_trigger`, `device_action` planned.
+- Platforms: `sensor`, `binary_sensor`, `button`, `number`, `switch`, `notify`,
+  `select`, `event`; `device_trigger` provides native triggers. `media_player`,
+  `update` and `device_action` are planned.
 - Capabilities from `/info` decide which entities are created; hardware changes
   trigger an entry reload.
-- Config flow: host, port, pairing code. Reauth uses a new code. Options: poll
-  interval.
+- Config flow: host, port, pairing code. Reauth uses a new code. Reconfigure
+  changes the address without pairing again. Options: poll and microphone
+  intervals.
 - Diagnostics redact the token.
 
 ### Events and device triggers
@@ -109,7 +112,7 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 | lock/sleep/shutdown/restart/display off | platform | buttons, dangerous actions opt-in |
 | notification | platform | notify entity |
 | media_player | platform | planned; play/pause/next/prev/metadata/cover art |
-| session/power/display events | platform | planned event entity + device triggers |
+| session/power/display events | platform | event entities + native device triggers |
 | update | GitHub releases | planned |
 
 ## Security model

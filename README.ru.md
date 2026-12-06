@@ -93,10 +93,18 @@ tar -xzf pc-agent-macos-arm64.tar.gz
 **PC Agent SSID**. Helper работает локально и пишет только имя текущей сети в
 каталог конфигурации агента.
 
+Релиз пока не нотаризован. Если macOS блокирует первый запуск, разреши
+`pc-agent` в **System Settings → Privacy & Security** или сними quarantine:
+
+```bash
+xattr -d com.apple.quarantine ./pc-agent
+```
+
 **Windows**
 
 Распакуй архив и запусти `pc-agent.exe`. Разреши приложению входящие
-соединения, если Windows спросит.
+соединения, если Windows спросит. SmartScreen может предупредить о
+неподписанном файле — выбери **More info → Run anyway**.
 
 **Linux**
 
@@ -240,12 +248,20 @@ curl -s http://192.168.1.50:8765/api/v1/state \
 
 ## Разработка
 
-Нужны Go 1.25+ и Python 3.13 для тестов интеграции.
+Нужны Go 1.26+ и Python 3.13 для тестов интеграции.
 
 ```bash
 cd agent
 go test ./...
 go vet ./...
+```
+
+Или из корня репозитория:
+
+```bash
+make test
+make lint
+make build
 ```
 
 Тесты интеграции:

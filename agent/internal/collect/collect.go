@@ -18,10 +18,10 @@ import (
 	"github.com/shirou/gopsutil/v4/mem"
 	gnet "github.com/shirou/gopsutil/v4/net"
 
-	"github.com/pc-agent/pc-agent/internal/events"
-	"github.com/pc-agent/pc-agent/internal/microphone"
-	"github.com/pc-agent/pc-agent/internal/platform"
-	"github.com/pc-agent/pc-agent/internal/state"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/events"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/microphone"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/platform"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/state"
 )
 
 const (
