@@ -6,7 +6,7 @@ require (
 	github.com/distatus/battery v0.11.0
 	github.com/gen2brain/malgo v0.11.28
 	github.com/shirou/gopsutil/v4 v4.26.11
-	howett.net/plist v1.0.0
+	howett.net/plist v1.0.1
 )
 
 require (
