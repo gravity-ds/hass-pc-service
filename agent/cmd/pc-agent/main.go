@@ -22,7 +22,7 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/ui"
 )
 
-var version = "0.1.1"
+var version = "0.2.0"
 
 func main() {
 	var configPath string

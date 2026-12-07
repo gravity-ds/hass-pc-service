@@ -11,10 +11,10 @@
 [![License](https://img.shields.io/github/license/gravity-ds/hass-pc-service)](LICENSE)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 
-> **Status: alpha.** macOS is the most complete platform. Windows and Linux can
-> already run applications, Steam games and the RDP client, while platform
-> activity sensors and events are still macOS-first. APIs and entity IDs may
-> change before 1.0.
+> **Status: alpha.** macOS and Windows both expose the full sensor, control
+> and event set; Linux can already run applications, Steam games and the RDP
+> client, while its platform adapters are still being filled in. APIs and
+> entity IDs may change before 1.0.
 
 ![PC Agent settings on desktop](docs/images/ui-desktop.jpg)
 
@@ -51,13 +51,13 @@ UI. There is no MQTT broker and no cloud dependency.
 | Capability | macOS | Windows | Linux |
 | --- | :---: | :---: | :---: |
 | CPU, memory, disks, network, battery | ✅ | ✅ | ✅ |
-| Lock / sleep / display / volume | ✅ | ⚠️ partial | ⚠️ partial |
-| Active app, title, fullscreen | ✅ | — | — |
-| Microphone level / in-use | ✅ | — | — |
-| Audio output / headphones / events | ✅ | — | — |
+| Lock / sleep / display / volume | ✅ | ✅ | ⚠️ partial |
+| Active app, title, fullscreen | ✅ | ✅ | — |
+| Microphone level / in-use | ✅ | ✅ | — |
+| Audio output / headphones / events | ✅ | ✅ | — |
 | Allowlisted apps, Steam, RDP | ✅ | ✅ | ✅ |
-| Wi-Fi / Ethernet + SSID | ✅ | — | — |
-| Notifications | ✅ | — | ⚠️ `notify-send` |
+| Wi-Fi / Ethernet + SSID | ✅ | ✅ | — |
+| Notifications | ✅ | ✅ | ⚠️ `notify-send` |
 
 “—” means the platform adapter is not implemented yet, not that the operating
 system cannot do it. Contributions are welcome.
@@ -116,7 +116,9 @@ xattr -d com.apple.quarantine ./pc-agent
 
 Unzip the release and run `pc-agent.exe`. Allow the executable through the
 firewall when Windows asks. SmartScreen may warn about the unsigned binary;
-choose **More info → Run anyway**.
+choose **More info → Run anyway**. Desktop notifications appear as **PC Agent**;
+the agent registers that name per user on first use. Microphone level capture
+opens the default input device only after you enable it in the local UI.
 
 **Linux**
 
@@ -194,7 +196,7 @@ The integration creates a single device with:
 - number/switch: volume, mute;
 - select: Steam game;
 - event entities: session, app, audio, power;
-- notify: desktop toast (macOS);
+- notify: desktop toast (macOS, Windows);
 - device triggers: lock/unlock, login/logout, app started/activated/closed,
   headphones connected/disconnected, audio output changed, display on/off.
 
@@ -310,13 +312,14 @@ scripts/                     Local install and helper build scripts
 ## Roadmap
 
 - [x] macOS sensors, controls, events, device triggers
+- [x] Windows sensors, controls, events, device triggers
 - [x] Allowlisted apps, Steam games, RDP client
 - [x] Wi-Fi/Ethernet + SSID helper
 - [x] Bilingual settings UI
 - [ ] Tray icon and autostart on all platforms
 - [ ] mDNS discovery and one-click pairing
 - [ ] `media_player`, TTS, cover art
-- [ ] Full Windows/Linux activity adapters
+- [ ] Full Linux activity adapters
 - [ ] TLS and signed installers
 
 ## Contributing

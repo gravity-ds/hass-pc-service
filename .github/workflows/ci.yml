@@ -49,6 +49,32 @@ jobs:
       - name: Build
         run: go build ./...
 
+  agent-windows:
+    name: Agent · Windows (CGO off)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: agent
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Vet
+        # Win32 window procedures receive arguments as uintptr, so the
+        # unsafe.Pointer conversion there is expected.
+        run: go vet -unsafeptr=false ./...
+      - name: Test
+        run: go test ./...
+        env:
+          CGO_ENABLED: "0"
+      - name: Build
+        run: go build ./...
+        env:
+          CGO_ENABLED: "0"
+
   integration:
     name: Home Assistant integration
     runs-on: ubuntu-latest

@@ -43,7 +43,17 @@ PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
 - Platform code is split by build tags:
   - `platform_darwin.go`: CoreGraphics idle/lock/display, `pmset`, `osascript`.
   - `platform_linux.go`: `logind`, `systemctl`, `xset`, `notify-send`.
-  - `platform_windows.go`: `GetLastInputInfo`, `LockWorkStation`, `shutdown.exe`.
+  - `platform_windows.go`: `GetLastInputInfo`, WTS session flags for lock,
+    `LockWorkStation`, `SetSuspendState`, `shutdown.exe`, Core Audio volume and
+    mute, toast notifications.
+  - `power_windows.go`: `GUID_CONSOLE_DISPLAY_STATE` listener for display state.
+  - `activity_windows.go`: foreground window, fullscreen bounds, microphone
+    consent store, default render endpoint.
+  - `network_windows.go`: `GetAdaptersAddresses` for type/gateway/VPN and
+    `netsh wlan` for the SSID.
+- The Windows microphone level is captured through WASAPI directly
+  (`internal/microphone/monitor_windows.go`), so release builds keep
+  `CGO_ENABLED=0`; macOS uses miniaudio/malgo.
 - State model lives in `internal/state`; the collector replaces snapshots under
   a mutex, so API reads are cheap and race-free.
 - Microphone level uses `internal/microphone` (malgo/miniaudio): 16 kHz mono
@@ -56,10 +66,11 @@ PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
 
 1. Tray icon and autostart per OS.
 2. mDNS/zeroconf advertisement.
-3. Volume/mute on Linux (PulseAudio/PipeWire) and Windows (Core Audio).
+3. Volume/mute on Linux (PulseAudio/PipeWire).
 4. Media metadata/control: MPRIS, SMTC, MediaRemote.
-5. Suspend/resume events and full session/display coverage on Windows and Linux.
-6. Toast notifications with actions on Windows/macOS/Linux.
+5. Suspend/resume events and full session coverage on Linux; suspend/resume on
+   Windows and macOS.
+6. Toast notifications with actions on Linux.
 7. TLS with self-signed cert + pinning.
 8. Installers, code signing/notarization, update checks.
 
@@ -97,20 +108,20 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 | uptime | agent | duration, total_increasing |
 | battery | agent | percentage + charging binary sensor |
 | presence | idle time | occupancy, key for lighting/media automations |
-| locked / display on | platform | binary sensors |
-| volume / mute | platform | number + switch |
-| microphone level | miniaudio/malgo | opt-in RMS %, dBFS attribute; keeps the mic open |
-| active app / window title | CGWindowList + optional AX fallback | opt-in; titles work without Accessibility on the test Mac |
-| fullscreen | CGWindowList bounds | opt-in with window tracking |
-| microphone in use | CoreAudio DeviceIsRunningSomewhere | does not open the mic or light the indicator |
-| audio output / headphones | CoreAudio default output | state + transition events |
-| network type | `ipconfig getsummary` + hardware ports | wifi/ethernet, gateway, VPN flag |
-| Wi-Fi SSID | SSIDHelper.app (CoreWLAN + Location) | macOS redacts SSID for CLI clients |
+| locked / display on | WTS / power broadcast (Windows) | binary sensors |
+| volume / mute | Core Audio (Windows) | number + switch |
+| microphone level | WASAPI (Windows), miniaudio (macOS) | opt-in RMS %, dBFS attribute; keeps the mic open |
+| active app / window title | `GetForegroundWindow` + version resources (Windows) | opt-in; exe path as app_id, FileDescription as name |
+| fullscreen | monitor bounds (Windows) | opt-in with window tracking |
+| microphone in use | consent store (Windows) | does not open the mic |
+| audio output / headphones | default render endpoint form factor (Windows) | state + transition events |
+| network type | `GetAdaptersAddresses` (Windows) | wifi/ethernet, gateway, VPN flag |
+| Wi-Fi SSID | `netsh wlan show interfaces` (Windows) | UTF-8 console output |
 | allowlisted apps | `exec` without shell | buttons/services only by app id |
 | Steam games | local `appmanifest_*.acf` | `steam://rungameid/<id>` |
 | RDP client | Windows App / mstsc / xfreerdp | client launch only; no server enable |
 | lock/sleep/shutdown/restart/display off | platform | buttons, dangerous actions opt-in |
-| notification | platform | notify entity |
+| notification | toast (Windows), `osascript` (macOS) | notify entity |
 | media_player | platform | planned; play/pause/next/prev/metadata/cover art |
 | session/power/display events | platform | event entities + native device triggers |
 | update | GitHub releases | planned |
@@ -131,8 +142,8 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 
 - **M0 (done):** Go API, pairing, macOS sensors/controls, HA config flow,
   coordinator, sensors/binary sensors/buttons/number/switch/notify, tests.
-- **M1:** Linux and Windows parity for sensors/controls; events; mDNS; tray;
-  installers; CI; HACS custom release.
+- **M1 (in progress):** Windows parity for sensors/controls/events (done);
+  Linux parity; mDNS; tray; installers; CI; HACS custom release.
 - **M2:** `media_player`, notification actions, device triggers/actions,
   diagnostics/repairs polish, TLS, macOS beta hardening.
 - **M3:** cover art/TTS, active app, update entity, HACS default.
@@ -144,5 +155,7 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
   permissions are needed for some future sensors; notarization is required for
   smooth distribution.
 - Wayland active-window detection is compositor-specific; not in M0.
+- Windows: display state is event-driven — it reads "on" until the first
+  power broadcast, then tracks the display exactly.
 - Temperatures/GPU/fans often require elevated helpers; deferred.
 - No control before a user logs in; a service/session helper is future work.

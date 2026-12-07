@@ -11,10 +11,9 @@
 [![License](https://img.shields.io/github/license/gravity-ds/hass-pc-service)](LICENSE)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 
-> **Статус: alpha.** macOS сейчас поддерживается полнее всего. На Windows и
-> Linux уже работают запуск приложений, Steam-игр и RDP-клиента, но системные
-> датчики активности и события пока macOS-first. До 1.0 API и entity ID могут
-> меняться.
+> **Статус: alpha.** macOS и Windows уже отдают полный набор датчиков, команд и
+> событий. На Linux работают запуск приложений, Steam-игр и RDP-клиента, а
+> системные адаптеры ещё дописываются. До 1.0 API и entity ID могут меняться.
 
 ![Настройки PC Agent на телефоне](docs/images/ui-mobile.jpg)
 
@@ -43,13 +42,13 @@ Assistant. Home Assistant опрашивает агент по локально�
 | Возможность | macOS | Windows | Linux |
 | --- | :---: | :---: | :---: |
 | CPU, память, диски, сеть, батарея | ✅ | ✅ | ✅ |
-| Lock / sleep / дисплей / громкость | ✅ | ⚠️ частично | ⚠️ частично |
-| Активное приложение, заголовок, fullscreen | ✅ | — | — |
-| Уровень / занятость микрофона | ✅ | — | — |
-| Аудиовыход / наушники / события | ✅ | — | — |
+| Lock / sleep / дисплей / громкость | ✅ | ✅ | ⚠️ частично |
+| Активное приложение, заголовок, fullscreen | ✅ | ✅ | — |
+| Уровень / занятость микрофона | ✅ | ✅ | — |
+| Аудиовыход / наушники / события | ✅ | ✅ | — |
 | Allowlist приложений, Steam, RDP | ✅ | ✅ | ✅ |
-| Wi-Fi / Ethernet + SSID | ✅ | — | — |
-| Уведомления | ✅ | — | ⚠️ `notify-send` |
+| Wi-Fi / Ethernet + SSID | ✅ | ✅ | — |
+| Уведомления | ✅ | ✅ | ⚠️ `notify-send` |
 
 «—» означает, что адаптер платформы ещё не реализован, а не то, что ОС этого
 не умеет. Pull request'ы приветствуются.
@@ -106,7 +105,10 @@ xattr -d com.apple.quarantine ./pc-agent
 
 Распакуй архив и запусти `pc-agent.exe`. Разреши приложению входящие
 соединения, если Windows спросит. SmartScreen может предупредить о
-неподписанном файле — выбери **More info → Run anyway**.
+неподписанном файле — выбери **More info → Run anyway**. Уведомления на
+рабочем столе приходят от имени **PC Agent**: агент регистрирует это имя в
+профиле пользователя при первом использовании. Захват уровня микрофона
+открывает устройство ввода только после включения в локальном UI.
 
 **Linux**
 
@@ -180,7 +182,7 @@ Steam-игры находятся в локальной библиотеке а�
 - number/switch: громкость, mute;
 - select: Steam-игра;
 - event: session, app, audio, power;
-- notify: уведомление на ПК (macOS);
+- notify: уведомление на ПК (macOS, Windows);
 - device triggers: lock/unlock, login/logout, app started/activated/closed,
   headphones connected/disconnected, audio output changed, display on/off.
 
@@ -295,13 +297,14 @@ scripts/                     Локальная установка и helper SSI
 ## Roadmap
 
 - [x] macOS: датчики, управление, события, device triggers
+- [x] Windows: датчики, управление, события, device triggers
 - [x] Allowlist приложений, Steam, RDP-клиент
 - [x] Wi-Fi/Ethernet + helper SSID
 - [x] Двуязычный UI
 - [ ] Tray и автозапуск на всех платформах
 - [ ] mDNS и pairing в один клик
 - [ ] `media_player`, TTS, обложки
-- [ ] Полные адаптеры Windows/Linux
+- [ ] Полные адаптеры Linux
 - [ ] TLS и подписанные установщики
 
 ## Участие
