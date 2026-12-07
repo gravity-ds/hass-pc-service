@@ -1,0 +1,296 @@
+package session
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/gravity-ds/hass-pc-service/agent/internal/collect"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/events"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/launcher"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/platform"
+)
+
+const (
+	stateInterval = time.Second
+	dialTimeout   = 3 * time.Second
+	retryDelay    = 3 * time.Second
+	maxLineBytes  = 1 << 20
+)
+
+// Helper runs inside one interactive user session and reports session state to
+// the host service.
+type Helper struct {
+	logger    *slog.Logger
+	address   string
+	token     string
+	version   string
+	sessionID int
+	user      string
+	collector *collect.Collector
+	bus       *events.Bus
+
+	mu     sync.Mutex
+	stream *stream
+}
+
+type stream struct {
+	mu   sync.Mutex
+	enc  *json.Encoder
+	conn net.Conn
+}
+
+func (s *stream) send(msg message) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	return s.enc.Encode(msg)
+}
+
+// NewHelper wires the helper to the local collector.
+func NewHelper(logger *slog.Logger, address, token, version string, collector *collect.Collector, bus *events.Bus) *Helper {
+	return &Helper{
+		logger:    logger,
+		address:   address,
+		token:     token,
+		version:   version,
+		sessionID: currentSessionID(),
+		user:      currentUserName(),
+		collector: collector,
+		bus:       bus,
+	}
+}
+
+func currentUserName() string {
+	if user := os.Getenv("USER"); user != "" {
+		return user
+	}
+	return os.Getenv("USERNAME")
+}
+
+// Run connects to the host and reconnects until ctx is cancelled.
+func (h *Helper) Run(ctx context.Context) {
+	h.bus.Subscribe(func(event events.Event) {
+		h.forward(events.Event{Type: event.Type, Data: event.Data})
+	})
+	for {
+		if err := h.session(ctx); err != nil {
+			h.logger.Warn("session helper disconnected", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(retryDelay):
+		}
+	}
+}
+
+func (h *Helper) session(ctx context.Context) error {
+	conn, err := net.DialTimeout("tcp4", h.address, dialTimeout)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	active := &stream{enc: json.NewEncoder(conn), conn: conn}
+	if err := active.send(message{
+		Kind:    kindHello,
+		Secret:  h.token,
+		Session: h.sessionID,
+		User:    h.user,
+		Version: h.version,
+	}); err != nil {
+		return err
+	}
+
+	h.mu.Lock()
+	h.stream = active
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		if h.stream == active {
+			h.stream = nil
+		}
+		h.mu.Unlock()
+	}()
+
+	done := make(chan struct{})
+	defer close(done)
+	go h.sendStates(active, done)
+
+	scanner := bufio.NewScanner(conn)
+	scanner.Buffer(make([]byte, 64*1024), maxLineBytes)
+	for {
+		// The host may stay silent for minutes; writes carry the liveness and
+		// the host closes the socket when this helper disappears.
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				return err
+			}
+			return context.Canceled
+		}
+		var msg message
+		if err := json.Unmarshal(scanner.Bytes(), &msg); err != nil {
+			continue
+		}
+		switch msg.Kind {
+		case kindSettings:
+			if msg.Settings != nil {
+				h.applySettings(*msg.Settings)
+			}
+		case kindAction:
+			action := msg.Action
+			params := msg.Params
+			id := msg.ID
+			go func() {
+				err := h.perform(action, params)
+				result := message{Kind: kindResult, ID: id}
+				if err != nil {
+					result.Error = err.Error()
+					h.logger.Warn("session action failed", "action", action, "error", err)
+				}
+				if sendErr := active.send(result); sendErr != nil {
+					h.logger.Warn("could not send action result", "error", sendErr)
+				}
+			}()
+		}
+	}
+}
+
+func (h *Helper) sendStates(active *stream, done <-chan struct{}) {
+	ticker := time.NewTicker(stateInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			if err := active.send(message{Kind: kindState, State: h.snapshot()}); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func (h *Helper) snapshot() *Snapshot {
+	base := h.collector.Snapshot()
+	out := &Snapshot{
+		UpdatedAt:            time.Now().UTC(),
+		Session:              h.sessionID,
+		Presence:             base.Presence,
+		Volume:               base.Volume,
+		Locked:               base.Locked,
+		DisplayOn:            base.DisplayOn,
+		ActiveApp:            base.ActiveApp,
+		ActiveAppID:          base.ActiveAppID,
+		ActiveWindowTitle:    base.ActiveWindowTitle,
+		Fullscreen:           base.Fullscreen,
+		AccessibilityGranted: base.AccessibilityGranted,
+		MicrophoneInUse:      base.MicrophoneInUse,
+		AudioOutput:          base.AudioOutput,
+		Microphone:           base.Microphone,
+		Supports: Supports{
+			Presence:        base.Presence != nil,
+			Volume:          base.Volume != nil,
+			Locked:          base.Locked != nil,
+			Display:         base.DisplayOn != nil,
+			ActiveWindow:    platform.ActiveWindowSupported(),
+			MicrophoneInUse: platform.MicrophoneInUseSupported(),
+			AudioOutput:     platform.AudioOutputSupported(),
+			Microphone:      h.collector.MicrophoneSupported(),
+		},
+	}
+	out.MicrophoneRunning, out.MicrophoneError = h.collector.MicrophoneStatus()
+	return out
+}
+
+func (h *Helper) applySettings(settings Settings) {
+	h.collector.SetWindowTracking(settings.WindowApp, settings.WindowTitle)
+	if err := h.collector.SetMicrophoneEnabled(settings.Microphone); err != nil {
+		h.logger.Warn("could not apply microphone setting", "error", err)
+	}
+}
+
+func (h *Helper) forward(incoming events.Event) {
+	h.mu.Lock()
+	active := h.stream
+	h.mu.Unlock()
+	if active == nil {
+		return
+	}
+	event := Event{Type: incoming.Type, Data: incoming.Data}
+	if err := active.send(message{Kind: kindEvent, Event: &event}); err != nil {
+		h.logger.Warn("could not forward event", "type", event.Type, "error", err)
+	}
+}
+
+func (h *Helper) perform(action string, params map[string]any) error {
+	switch action {
+	case "notify":
+		title, _ := params["title"].(string)
+		message, _ := params["message"].(string)
+		return platform.Notify(title, message)
+	case "launch_app":
+		command, _ := params["command"].(string)
+		return launcher.Run(command, stringArgs(params["args"]))
+	case "launch_steam_game":
+		appID, ok := intParam(params, "app_id")
+		if !ok {
+			return fmt.Errorf("launch_steam_game: missing or invalid app_id")
+		}
+		return launcher.LaunchSteam(appID)
+	case "launch_rdp":
+		host, _ := params["host"].(string)
+		return launcher.LaunchRDP(host)
+	default:
+		if err := platform.Perform(action, params); err != nil {
+			return err
+		}
+		switch action {
+		case "set_volume", "set_mute":
+			h.collector.RefreshSlow()
+		case "lock", "monitor_off":
+			h.collector.Refresh()
+		}
+		return nil
+	}
+}
+
+func stringArgs(value any) []string {
+	items, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if text, ok := item.(string); ok {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+func intParam(params map[string]any, key string) (int, bool) {
+	value, ok := params[key]
+	if !ok {
+		return 0, false
+	}
+	switch typed := value.(type) {
+	case float64:
+		return int(typed), true
+	case int:
+		return typed, true
+	case string:
+		number, err := strconv.Atoi(typed)
+		return number, err == nil
+	default:
+		return 0, false
+	}
+}

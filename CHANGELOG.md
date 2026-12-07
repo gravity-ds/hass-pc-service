@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 — 2026-12-07
+
+- Windows can now run as an always-on service with one helper per interactive
+  session, so Home Assistant keeps working before and after logon.
+- The host owns pairing, config under `%ProgramData%\pc-agent`, the API and
+  machine-wide metrics; helpers stream session state and run desktop actions.
+- Added `-mode host|service|session`, `-install-service`, `-uninstall-service`,
+  `-install-session` and `-uninstall-session`.
+- Session helpers authenticate with a random token and reconnect automatically;
+  `logged_in`/`logged_out` events now follow helper connections.
+- Capabilities stay stable without a helper, and session actions report a clear
+  error instead of silently doing nothing.
+- Added [docs/SERVICE.md](docs/SERVICE.md) with install, firewall and
+  troubleshooting steps.
+
 ## 0.2.0 — 2026-12-07
 
 - Windows reaches feature parity with macOS.

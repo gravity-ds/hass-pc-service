@@ -74,6 +74,35 @@ PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
 7. TLS with self-signed cert + pinning.
 8. Installers, code signing/notarization, update checks.
 
+## Service mode (Windows)
+
+Automations must work before a user logs in, but the foreground window, audio
+endpoints, lock state and microphone only exist inside a desktop session. The
+Windows agent therefore runs in two roles:
+
+- `pc-agent -mode service` (or `host` outside the SCM): one process as
+  LocalSystem. It owns the config under `%ProgramData%\pc-agent`, pairing, the
+  API, the localhost UI and machine-wide metrics. It starts at boot.
+- `pc-agent -mode session`: a helper inside the interactive session. It opens
+  no ports, connects to `127.0.0.1:8767` with the shared token from
+  `session.token`, pushes a session snapshot every second, forwards events and
+  executes session-bound actions and privacy settings.
+- `internal/session` merges helper state into the machine snapshot
+  (`Snapshot.Apply`). Capabilities stay stable, so Home Assistant creates the
+  same entities whether or not someone is logged in; session actions answer
+  `no interactive session is connected` while no helper is attached.
+- Actions routed to the session: lock, display off, logout, volume/mute,
+  allowlisted apps, Steam games, RDP and notifications. Sleep, shutdown and
+  restart stay in the service.
+- The service is registered with `-install-service`; each user enables the
+  helper with `-install-session`, which writes the per-user `Run` entry. The
+  service config directory gets an explicit ACL in the installer.
+- `standalone` remains the default mode and the only one used on macOS and
+  Linux today.
+
+See [SERVICE.md](SERVICE.md) for installation, firewall, upgrades and
+troubleshooting.
+
 ## Home Assistant integration
 
 - `DataUpdateCoordinator` polling `/state`; default 2 s, configurable 1–60 s.
@@ -142,8 +171,9 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 
 - **M0 (done):** Go API, pairing, macOS sensors/controls, HA config flow,
   coordinator, sensors/binary sensors/buttons/number/switch/notify, tests.
-- **M1 (in progress):** Windows parity for sensors/controls/events (done);
-  Linux parity; mDNS; tray; installers; CI; HACS custom release.
+- **M1 (in progress):** Windows parity for sensors/controls/events and the
+  service + session helper split (done); Linux parity; mDNS; tray; installers;
+  CI; HACS custom release.
 - **M2:** `media_player`, notification actions, device triggers/actions,
   diagnostics/repairs polish, TLS, macOS beta hardening.
 - **M3:** cover art/TTS, active app, update entity, HACS default.
@@ -154,6 +184,10 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 - macOS: shutdown/restart may prompt or require a helper; Accessibility
   permissions are needed for some future sensors; notarization is required for
   smooth distribution.
+- Windows service: before a user logs in only machine-wide metrics are
+  available; session sensors, actions and notifications need the helper.
+- Windows service: the localhost settings UI is unauthenticated for every local
+  user, which assumes a trusted, usually single-user PC.
 - Wayland active-window detection is compositor-specific; not in M0.
 - Windows: display state is event-driven — it reads "on" until the first
   power broadcast, then tracks the display exactly.

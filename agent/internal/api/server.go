@@ -16,6 +16,8 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/events"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/pairing"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/platform"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/session"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/state"
 )
 
 const APIVersion = 1
@@ -25,17 +27,19 @@ type Server struct {
 	collector *collect.Collector
 	pairing   *pairing.Manager
 	events    *events.Bus
+	sessions  session.Source
 	version   string
 	logger    *slog.Logger
 	started   time.Time
 }
 
-func New(store *config.Store, collector *collect.Collector, pairingManager *pairing.Manager, bus *events.Bus, version string, logger *slog.Logger) *Server {
+func New(store *config.Store, collector *collect.Collector, pairingManager *pairing.Manager, bus *events.Bus, version string, logger *slog.Logger, sessions session.Source) *Server {
 	server := &Server{
 		store:     store,
 		collector: collector,
 		pairing:   pairingManager,
 		events:    bus,
+		sessions:  sessions,
 		version:   version,
 		logger:    logger,
 		started:   time.Now().UTC(),
@@ -103,22 +107,34 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
-func (s *Server) capabilities() Capabilities {
+// machineState merges machine-wide metrics with the interactive session.
+func (s *Server) machineState() state.State {
 	snapshot := s.collector.Snapshot()
+	if s.sessions != nil {
+		if sess, ok := s.sessions.Snapshot(); ok {
+			sess.Apply(&snapshot)
+		}
+	}
+	return snapshot
+}
+
+func (s *Server) capabilities() Capabilities {
+	snapshot := s.machineState()
+	hosted := s.sessions != nil
 	sensors := []string{"cpu", "memory", "uptime", "disk", "network"}
 	if snapshot.Battery != nil {
 		sensors = append(sensors, "battery")
 	}
-	if snapshot.Presence != nil {
+	if hosted || snapshot.Presence != nil {
 		sensors = append(sensors, "presence")
 	}
-	if snapshot.Volume != nil {
+	if hosted || snapshot.Volume != nil {
 		sensors = append(sensors, "volume")
 	}
-	if snapshot.Locked != nil {
+	if hosted || snapshot.Locked != nil {
 		sensors = append(sensors, "locked")
 	}
-	if snapshot.DisplayOn != nil {
+	if hosted || snapshot.DisplayOn != nil {
 		sensors = append(sensors, "display")
 	}
 	if snapshot.Media != nil {
@@ -148,10 +164,10 @@ func (s *Server) capabilities() Capabilities {
 	}
 
 	features := []string{"notify"}
-	if snapshot.Volume != nil {
+	if hosted || snapshot.Volume != nil {
 		features = append(features, "volume")
 	}
-	if snapshot.Presence != nil {
+	if hosted || snapshot.Presence != nil {
 		features = append(features, "presence")
 	}
 	if snapshot.Media != nil {

@@ -12,6 +12,7 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/collect"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/config"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/pairing"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/session"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/state"
 )
 
@@ -19,12 +20,13 @@ type Server struct {
 	store     *config.Store
 	pairing   *pairing.Manager
 	collector *collect.Collector
+	sessions  session.Source
 	version   string
 	logger    *slog.Logger
 }
 
-func New(store *config.Store, pairingManager *pairing.Manager, collector *collect.Collector, version string, logger *slog.Logger) *Server {
-	return &Server{store: store, pairing: pairingManager, collector: collector, version: version, logger: logger}
+func New(store *config.Store, pairingManager *pairing.Manager, collector *collect.Collector, version string, logger *slog.Logger, sessions session.Source) *Server {
+	return &Server{store: store, pairing: pairingManager, collector: collector, sessions: sessions, version: version, logger: logger}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -228,6 +230,19 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _, accessibility := s.collector.WindowTrackingStatus()
 	snapshot := s.collector.Snapshot()
+	if s.sessions != nil {
+		if sess, ok := s.sessions.Snapshot(); ok {
+			microphoneRunning = sess.MicrophoneRunning
+			microphoneErr = sess.MicrophoneError
+			if sess.AccessibilityGranted != nil {
+				accessibility = *sess.AccessibilityGranted
+			}
+			sess.Apply(&snapshot)
+		} else {
+			microphoneRunning = false
+			microphoneErr = ""
+		}
+	}
 	data := pageData{
 		Lang:          lang,
 		T:             translations(lang),
@@ -336,7 +351,16 @@ func (s *Server) saveWindow(w http.ResponseWriter, r *http.Request) {
 	if titleEnabled {
 		appEnabled = true
 	}
-	s.collector.SetWindowTracking(appEnabled, titleEnabled)
+	if s.sessions != nil {
+		cfg := s.store.Snapshot()
+		s.sessions.UpdateSettings(session.Settings{
+			WindowApp:   appEnabled,
+			WindowTitle: titleEnabled,
+			Microphone:  cfg.MicrophoneEnabled,
+		})
+	} else {
+		s.collector.SetWindowTracking(appEnabled, titleEnabled)
+	}
 	if err := s.store.SetWindowTracking(appEnabled, titleEnabled); err != nil {
 		s.logger.Error("save window tracking", "error", err)
 		http.Error(w, "could not save window tracking", http.StatusInternalServerError)
@@ -359,7 +383,14 @@ func (s *Server) saveMicrophone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enabled := r.FormValue("enabled") == "on"
-	if err := s.collector.SetMicrophoneEnabled(enabled); err != nil {
+	if s.sessions != nil {
+		cfg := s.store.Snapshot()
+		s.sessions.UpdateSettings(session.Settings{
+			WindowApp:   cfg.WindowAppEnabled,
+			WindowTitle: cfg.WindowTitleEnabled,
+			Microphone:  enabled,
+		})
+	} else if err := s.collector.SetMicrophoneEnabled(enabled); err != nil {
 		http.Redirect(w, r, "/?mic_error="+url.QueryEscape(err.Error())+"#sensors", http.StatusSeeOther)
 		return
 	}

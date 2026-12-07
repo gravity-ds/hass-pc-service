@@ -32,6 +32,9 @@ UI. There is no MQTT broker and no cloud dependency.
 
 ## Features
 
+- **Always-on on Windows** — the agent runs as a service from boot, while a
+  per-user helper adds window, audio, microphone and notification data after
+  logon. See [docs/SERVICE.md](docs/SERVICE.md).
 - **Sensors** — CPU, memory, uptime, disks, network throughput, battery,
   presence/idle, volume, microphone level, active app, active window title,
   fullscreen, microphone-in-use, audio output, headphones, network type
@@ -119,6 +122,19 @@ firewall when Windows asks. SmartScreen may warn about the unsigned binary;
 choose **More info → Run anyway**. Desktop notifications appear as **PC Agent**;
 the agent registers that name per user on first use. Microphone level capture
 opens the default input device only after you enable it in the local UI.
+
+To keep the agent running from boot, install the Windows service (elevated) and
+the per-user session helper:
+
+```powershell
+& "C:\Program Files\PC Agent\pc-agent.exe" -install-service   # elevated
+& "C:\Program Files\PC Agent\pc-agent.exe" -install-session   # as each user
+```
+
+The service answers Home Assistant before anyone logs in; the helper adds
+active window, volume, audio output, microphone, display and notification data.
+See [docs/SERVICE.md](docs/SERVICE.md) for firewall, upgrade and troubleshooting
+details. Without the service the agent still runs as one standalone process.
 
 **Linux**
 
@@ -313,10 +329,12 @@ scripts/                     Local install and helper build scripts
 
 - [x] macOS sensors, controls, events, device triggers
 - [x] Windows sensors, controls, events, device triggers
+- [x] Windows service mode with per-user session helpers
 - [x] Allowlisted apps, Steam games, RDP client
 - [x] Wi-Fi/Ethernet + SSID helper
 - [x] Bilingual settings UI
 - [ ] Tray icon and autostart on all platforms
+- [ ] macOS/Linux service equivalents (LaunchAgent/systemd user unit)
 - [ ] mDNS discovery and one-click pairing
 - [ ] `media_player`, TTS, cover art
 - [ ] Full Linux activity adapters
