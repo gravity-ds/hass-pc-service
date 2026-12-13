@@ -16,6 +16,8 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/launcher"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/pairing"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/platform"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/session"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/state"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/steam"
 )
 
@@ -92,11 +94,11 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.collector.Snapshot())
+	writeJSON(w, http.StatusOK, s.machineState())
 }
 
 func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
-	snapshot := s.collector.Snapshot()
+	snapshot := s.machineState()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"active_app":               snapshot.ActiveApp,
 		"active_app_id":            snapshot.ActiveAppID,
@@ -104,9 +106,20 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 		"fullscreen":               snapshot.Fullscreen,
 		"accessibility_granted":    snapshot.AccessibilityGranted,
 		"microphone_in_use":        snapshot.MicrophoneInUse,
-		"microphone_agent_capture": s.collector.MicrophoneRunning(),
+		"microphone_agent_capture": s.microphoneRunning(),
 		"audio_output":             snapshot.AudioOutput,
 	})
+}
+
+// microphoneRunning reports capture from the session helper when hosted.
+func (s *Server) microphoneRunning() bool {
+	if s.sessions != nil {
+		if snapshot, ok := s.sessions.Snapshot(); ok {
+			return snapshot.MicrophoneRunning
+		}
+		return false
+	}
+	return s.collector.MicrophoneRunning()
 }
 
 type appView struct {
@@ -140,6 +153,17 @@ func (s *Server) steamGames(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) microphone(w http.ResponseWriter, r *http.Request) {
+	if s.sessions != nil {
+		level := (*state.Microphone)(nil)
+		if snapshot, ok := s.sessions.Snapshot(); ok {
+			level = snapshot.Microphone
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"microphone": level,
+			"updated_at": time.Now().UTC(),
+		})
+		return
+	}
 	level, ok := s.collector.MicrophoneLevel()
 	if !ok {
 		writeJSON(w, http.StatusOK, map[string]any{"microphone": nil})
@@ -203,9 +227,15 @@ func (s *Server) notify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "message is required")
 		return
 	}
-	if err := platform.Notify(req.Title, req.Message); err != nil {
-		s.logger.Warn("notification failed", "error", err)
-		writeError(w, http.StatusNotImplemented, "not_supported", err.Error())
+	var notifyErr error
+	if s.sessions != nil {
+		notifyErr = s.sessions.Notify(req.Title, req.Message)
+	} else {
+		notifyErr = platform.Notify(req.Title, req.Message)
+	}
+	if notifyErr != nil {
+		s.logger.Warn("notification failed", "error", notifyErr)
+		writeError(w, http.StatusNotImplemented, "not_supported", notifyErr.Error())
 		return
 	}
 	s.events.Publish("notification", map[string]any{"title": req.Title})
@@ -249,6 +279,59 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) performAction(action string, params map[string]any) error {
+	if s.sessions != nil && session.SessionActions()[action] {
+		switch action {
+		case "launch_app":
+			appID, _ := stringParam(params, "app_id")
+			app, ok := s.store.Application(appID)
+			if !ok {
+				return fmt.Errorf("unknown application %q", appID)
+			}
+			if err := s.sessions.Run("launch_app", map[string]any{
+				"command": app.Command,
+				"args":    app.Args,
+			}); err != nil {
+				return err
+			}
+			s.events.Publish("app_launched", map[string]any{
+				"app_id":   app.ID,
+				"app_name": app.Name,
+			})
+			return nil
+		case "launch_steam_game":
+			appID, ok := intParam(params, "app_id")
+			if !ok {
+				return fmt.Errorf("invalid Steam app id")
+			}
+			games, err := steam.Games()
+			if err != nil {
+				return err
+			}
+			for _, game := range games {
+				if game.AppID == appID {
+					if err := s.sessions.Run("launch_steam_game", map[string]any{"app_id": appID}); err != nil {
+						return err
+					}
+					s.events.Publish("steam_game_launched", map[string]any{
+						"app_id":   game.AppID,
+						"app_name": game.Name,
+					})
+					return nil
+				}
+			}
+			return fmt.Errorf("Steam game %d is not installed", appID)
+		case "launch_rdp":
+			host := s.store.Snapshot().RDPHost
+			if err := s.sessions.Run("launch_rdp", map[string]any{"host": host}); err != nil {
+				return err
+			}
+			s.events.Publish("rdp_launched", nil)
+			return nil
+		default:
+			return s.sessions.Run(action, params)
+		}
+	}
+
 	switch action {
 	case "launch_app":
 		appID, _ := stringParam(params, "app_id")

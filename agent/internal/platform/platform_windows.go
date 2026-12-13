@@ -2,23 +2,42 @@ package platform
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/distatus/battery"
+	"golang.org/x/sys/windows/registry"
+
 	"github.com/gravity-ds/hass-pc-service/agent/internal/state"
 )
 
+const (
+	toastAppID        = "PC.Agent"
+	toastAppName      = "PC Agent"
+	wtsCurrentSession = 0xFFFFFFFF
+	wtsSessionInfoEx  = 25
+)
+
 var (
-	user32           = syscall.NewLazyDLL("user32.dll")
-	kernel32         = syscall.NewLazyDLL("kernel32.dll")
-	procLastInput    = user32.NewProc("GetLastInputInfo")
-	procGetTickCount = kernel32.NewProc("GetTickCount")
+	user32                  = syscall.NewLazyDLL("user32.dll")
+	kernel32                = syscall.NewLazyDLL("kernel32.dll")
+	wtsapi32                = syscall.NewLazyDLL("wtsapi32.dll")
+	powrprof                = syscall.NewLazyDLL("powrprof.dll")
+	procLastInput           = user32.NewProc("GetLastInputInfo")
+	procGetTickCount        = kernel32.NewProc("GetTickCount")
+	procLockWork            = user32.NewProc("LockWorkStation")
+	procSendMessageTimeoutW = user32.NewProc("SendMessageTimeoutW")
+	procSetSuspend          = powrprof.NewProc("SetSuspendState")
+
+	procWTSQuerySessionInformationW = wtsapi32.NewProc("WTSQuerySessionInformationW")
+	procWTSFreeMemory               = wtsapi32.NewProc("WTSFreeMemory")
 )
 
 type lastInputInfo struct {
@@ -26,8 +45,18 @@ type lastInputInfo struct {
 	DwTime uint32
 }
 
+// wtsInfoExW mirrors WTSINFOEXW at WTSSessionInfoEx level 1. Only the leading
+// fields are read; SessionFlags is 0 while the session is locked.
+type wtsInfoExW struct {
+	Level        uint32
+	_            uint32
+	SessionID    uint32
+	SessionState uint32
+	SessionFlags int32
+}
+
 func Actions() []string {
-	return []string{"lock", "sleep", "shutdown", "restart", "logout"}
+	return []string{"lock", "sleep", "monitor_off", "logout", "shutdown", "restart", "set_volume", "set_mute"}
 }
 
 func IdleSeconds() (float64, bool) {
@@ -42,9 +71,30 @@ func IdleSeconds() (float64, bool) {
 	return float64(idleMs) / 1000.0, true
 }
 
-func Locked() (bool, bool) { return false, false }
+func Locked() (bool, bool) {
+	var buffer unsafe.Pointer
+	var size uint32
+	ok, _, _ := procWTSQuerySessionInformationW.Call(
+		0,
+		uintptr(wtsCurrentSession),
+		wtsSessionInfoEx,
+		uintptr(unsafe.Pointer(&buffer)),
+		uintptr(unsafe.Pointer(&size)),
+	)
+	if ok == 0 || buffer == nil {
+		return false, false
+	}
+	defer procWTSFreeMemory.Call(uintptr(buffer))
+	if size < uint32(unsafe.Sizeof(wtsInfoExW{})) {
+		return false, false
+	}
+	info := (*wtsInfoExW)(buffer)
+	return info.SessionFlags == 0, true
+}
 
-func DisplayOn() (bool, bool) { return false, false }
+func DisplayOn() (bool, bool) {
+	return displayMonitored()
+}
 
 func Battery() (*state.Battery, bool) {
 	batt, err := battery.Get(0)
@@ -64,22 +114,55 @@ func Battery() (*state.Battery, bool) {
 	return &state.Battery{Percent: percent, State: batt.State.String()}, true
 }
 
-func Volume() (*state.Volume, bool) { return nil, false }
-
-func SetVolume(level int) error {
-	return fmt.Errorf("volume control is not implemented on Windows yet")
+func Volume() (*state.Volume, bool) {
+	volume, err := systemVolume()
+	if err != nil || volume == nil {
+		return nil, false
+	}
+	return volume, true
 }
 
-func SetMute(muted bool) error { return fmt.Errorf("mute control is not implemented on Windows yet") }
+func SetVolume(level int) error {
+	return setSystemVolume(level)
+}
+
+func SetMute(muted bool) error {
+	return setSystemMute(muted)
+}
 
 func Perform(action string, params map[string]any) error {
 	switch action {
 	case "lock":
-		_, err := run("rundll32.exe", "user32.dll,LockWorkStation")
-		return err
+		if result, _, _ := procLockWork.Call(); result == 0 {
+			return fmt.Errorf("LockWorkStation failed")
+		}
+		return nil
 	case "sleep":
-		_, err := run("rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0")
-		return err
+		// SetSuspendState blocks until the machine resumes, so run it on its
+		// own goroutine and answer the API call immediately.
+		go func() { procSetSuspend.Call(0, 1, 0) }()
+		return nil
+	case "monitor_off":
+		// WM_SYSCOMMAND / SC_MONITORPOWER / 2 turns the display off. The
+		// broadcast is time-limited so one hung window cannot block the API.
+		var result uintptr
+		const (
+			hwndBroadcast      = 0xFFFF
+			wmSysCommand       = 0x0112
+			scMonitorPower     = 0xF170
+			smtoAbortIfHung    = 0x0002
+			broadcastTimeoutMS = 1000
+		)
+		procSendMessageTimeoutW.Call(
+			hwndBroadcast,
+			wmSysCommand,
+			scMonitorPower,
+			2,
+			smtoAbortIfHung,
+			broadcastTimeoutMS,
+			uintptr(unsafe.Pointer(&result)),
+		)
+		return nil
 	case "shutdown":
 		_, err := run("shutdown.exe", "/s", "/t", "0")
 		return err
@@ -106,8 +189,63 @@ func Perform(action string, params map[string]any) error {
 	}
 }
 
+// Notify shows a Windows toast. Toasts need a registered AppUserModelID, which
+// is created per user under HKCU on first use; PowerShell's WinRT bridge then
+// renders the notification without extra dependencies.
 func Notify(title, message string) error {
-	return fmt.Errorf("notifications are not implemented on Windows yet")
+	if strings.TrimSpace(title) == "" {
+		title = toastAppName
+	}
+	ensureToastAppID()
+
+	script := toastScript(title, message)
+	encoded := base64.StdEncoding.EncodeToString(utf16LEBytes(script))
+	_, err := run("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
+	return err
+}
+
+func ensureToastAppID() {
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\AppUserModelId\`+toastAppID, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer key.Close()
+	_ = key.SetStringValue("DisplayName", toastAppName)
+}
+
+func toastScript(title, message string) string {
+	xml := fmt.Sprintf(
+		`<toast><visual><binding template="ToastGeneric"><text>%s</text><text>%s</text></binding></visual></toast>`,
+		xmlEscape(title),
+		xmlEscape(message),
+	)
+	xml = strings.ReplaceAll(xml, "'", "''")
+	return `[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] > $null` + "\n" +
+		`[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] > $null` + "\n" +
+		`$document = New-Object Windows.Data.Xml.Dom.XmlDocument` + "\n" +
+		`$document.LoadXml('` + xml + `')` + "\n" +
+		`$toast = New-Object Windows.UI.Notifications.ToastNotification $document` + "\n" +
+		`[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('` + toastAppID + `').Show($toast)` + "\n"
+}
+
+func xmlEscape(value string) string {
+	replacer := strings.NewReplacer(
+		"&", "&amp;",
+		"<", "&lt;",
+		">", "&gt;",
+		`"`, "&quot;",
+		"'", "&apos;",
+	)
+	return replacer.Replace(value)
+}
+
+func utf16LEBytes(value string) []byte {
+	units := utf16.Encode([]rune(value))
+	out := make([]byte, 0, len(units)*2)
+	for _, unit := range units {
+		out = append(out, byte(unit), byte(unit>>8))
+	}
+	return out
 }
 
 func run(name string, args ...string) (string, error) {

@@ -3,10 +3,13 @@
   "name": "PC Agent",
   "codeowners": ["@gravity-ds"],
   "config_flow": true,
+  "dependencies": ["http"],
   "documentation": "https://github.com/gravity-ds/hass-pc-service",
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/gravity-ds/hass-pc-service/issues",
   "requirements": [],
-  "version": "0.1.1"
+  "version": "0.2.1",
+  "zeroconf": ["_pcagent._tcp.local."]
 }
+

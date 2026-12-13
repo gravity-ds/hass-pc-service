@@ -3,6 +3,7 @@ package collect
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"os"
@@ -46,13 +47,14 @@ type Collector struct {
 	forceSlow   atomic.Bool
 	mic         *microphone.Monitor
 
-	bus         *events.Bus
-	prev        state.State
-	initialized bool
-	windowApp   atomic.Bool
-	windowTitle atomic.Bool
-	bundleMu    sync.Mutex
-	bundleIDs   map[string]string
+	bus          *events.Bus
+	prev         state.State
+	initialized  bool
+	localSession bool
+	windowApp    atomic.Bool
+	windowTitle  atomic.Bool
+	bundleMu     sync.Mutex
+	bundleIDs    map[string]string
 }
 
 func New(
@@ -63,11 +65,12 @@ func New(
 	bus *events.Bus,
 ) *Collector {
 	collector := &Collector{
-		logger:    logger,
-		current:   state.State{UpdatedAt: time.Now().UTC()},
-		mic:       microphone.New(),
-		bus:       bus,
-		bundleIDs: map[string]string{},
+		logger:       logger,
+		current:      state.State{UpdatedAt: time.Now().UTC()},
+		mic:          microphone.New(),
+		bus:          bus,
+		bundleIDs:    map[string]string{},
+		localSession: true,
 	}
 	if windowTitleEnabled {
 		windowAppEnabled = true
@@ -80,6 +83,18 @@ func New(
 		}
 	}
 	return collector
+}
+
+// NewHostCollector samples machine-wide metrics only. Session-bound values
+// (window, audio, lock, display, microphone) come from the interactive helper.
+func NewHostCollector(logger *slog.Logger, bus *events.Bus) *Collector {
+	return &Collector{
+		logger:       logger,
+		current:      state.State{UpdatedAt: time.Now().UTC()},
+		bus:          bus,
+		bundleIDs:    map[string]string{},
+		localSession: false,
+	}
 }
 
 // SetWindowTracking updates the privacy mode for active window collection.
@@ -109,12 +124,18 @@ func (c *Collector) MicrophoneSupported() bool { return microphone.Supported() }
 
 // MicrophoneStatus returns whether capture is running and the last error.
 func (c *Collector) MicrophoneStatus() (bool, string) {
+	if c.mic == nil {
+		return false, ""
+	}
 	return c.mic.Running(), c.mic.Error()
 }
 
 // MicrophoneLevel returns the current live level, independent of the slow
 // state sampler. This is used by the integration's fast microphone poll.
 func (c *Collector) MicrophoneLevel() (*state.Microphone, bool) {
+	if c.mic == nil {
+		return nil, false
+	}
 	level, dbfs, ok := c.mic.Levels()
 	if !ok {
 		return nil, false
@@ -127,6 +148,9 @@ func (c *Collector) MicrophoneLevel() (*state.Microphone, bool) {
 
 // SetMicrophoneEnabled opens or closes the capture device.
 func (c *Collector) SetMicrophoneEnabled(enabled bool) error {
+	if c.mic == nil {
+		return errors.New("microphone capture runs in the user session")
+	}
 	var err error
 	if enabled {
 		err = c.mic.Start()
@@ -142,7 +166,9 @@ func (c *Collector) SetMicrophoneEnabled(enabled bool) error {
 // Run samples until ctx is cancelled.
 func (c *Collector) Run(ctx context.Context, interval time.Duration) {
 	c.Refresh()
-	go c.watchApps(ctx)
+	if c.localSession {
+		go c.watchApps(ctx)
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -258,7 +284,7 @@ func (c *Collector) sample() state.State {
 		} else {
 			c.battery = nil
 		}
-		if volume, ok := platform.Volume(); ok {
+		if volume, ok := platform.Volume(); ok && c.localSession {
 			c.volume = volume
 		} else {
 			c.volume = nil
@@ -268,7 +294,7 @@ func (c *Collector) sample() state.State {
 	out.Battery = c.battery
 	out.Volume = c.volume
 
-	if c.windowApp.Load() {
+	if c.localSession && c.windowApp.Load() {
 		window, ok := platform.ActiveWindow(c.windowTitle.Load())
 		if ok {
 			out.ActiveApp = window.AppName
@@ -282,6 +308,12 @@ func (c *Collector) sample() state.State {
 			}
 		}
 	}
+	if !c.localSession {
+		if out.UpdatedAt.IsZero() {
+			out.UpdatedAt = now
+		}
+		return out
+	}
 	if inUse, ok := platform.MicrophoneInUse(); ok {
 		out.MicrophoneInUse = &inUse
 	}
@@ -293,10 +325,12 @@ func (c *Collector) sample() state.State {
 		}
 	}
 
-	if level, dbfs, ok := c.mic.Levels(); ok {
-		out.Microphone = &state.Microphone{
-			LevelPercent: round(level, 1),
-			DBFS:         round(dbfs, 1),
+	if c.mic != nil {
+		if level, dbfs, ok := c.mic.Levels(); ok {
+			out.Microphone = &state.Microphone{
+				LevelPercent: round(level, 1),
+				DBFS:         round(dbfs, 1),
+			}
 		}
 	}
 

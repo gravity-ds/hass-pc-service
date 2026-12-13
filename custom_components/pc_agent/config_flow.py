@@ -5,6 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 import voluptuous as vol
+
+try:  # Home Assistant 2025.1+
+    from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+except ImportError:  # pragma: no cover - older Home Assistant
+    from homeassistant.components.zeroconf import ZeroconfServiceInfo
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -65,6 +70,91 @@ class PCAgentConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a PC Agent config flow."""
 
     VERSION = 1
+
+    _discovered: dict[str, Any] | None = None
+
+    async def async_step_zeroconf(
+        self, discovery_info: ZeroconfServiceInfo
+    ) -> ConfigFlowResult:
+        """Offer a PC Agent found on the local network."""
+        properties = discovery_info.properties or {}
+        device_id = str(properties.get("device_id") or "").strip()
+        name = str(properties.get("name") or "").strip()
+        if not name:
+            name = discovery_info.name.split(".")[0]
+        host = discovery_info.host
+        try:
+            port = int(discovery_info.port or DEFAULT_PORT)
+        except (TypeError, ValueError):
+            port = DEFAULT_PORT
+        ui_port = str(properties.get("ui_port") or "8766")
+
+        self._discovered = {
+            "host": host,
+            "port": port,
+            "name": name or "PC Agent",
+            "ui": f"http://{host}:{ui_port}",
+        }
+        if device_id:
+            await self.async_set_unique_id(device_id)
+            self._abort_if_unique_id_configured(
+                updates={CONF_HOST: host, CONF_PORT: port}
+            )
+        self.context["title_placeholders"] = {"name": name or "PC Agent"}
+        return await self.async_step_zeroconf_confirm()
+
+    async def async_step_zeroconf_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Confirm a discovered PC Agent with its pairing code."""
+        errors: dict[str, str] = {}
+        discovered = self._discovered or {}
+        host = str(discovered.get("host", ""))
+        port = int(discovered.get("port", DEFAULT_PORT))
+        name = str(discovered.get("name", "PC Agent"))
+        placeholders = {
+            "name": name,
+            "host": host,
+            "port": str(port),
+            "ui": str(discovered.get("ui", f"http://{host}:8766")),
+        }
+
+        if user_input is not None:
+            code = str(user_input[CONF_CODE]).strip()
+            client = PCAgentClient(async_get_clientsession(self.hass), host, port)
+            try:
+                info = await client.get_info()
+                pair = await client.pair(code, "Home Assistant")
+            except PCAgentConnectionError:
+                errors["base"] = "cannot_connect"
+            except PCAgentAuthError:
+                errors["base"] = "unknown"
+            except PCAgentAPIError as err:
+                if err.code in ("invalid_code", "pairing_disabled"):
+                    errors["base"] = "invalid_code"
+                elif err.status == 429:
+                    errors["base"] = "too_many_attempts"
+                else:
+                    errors["base"] = "unknown"
+            else:
+                await self.async_set_unique_id(pair["device_id"])
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title=pair.get("name") or info.get("name") or name,
+                    data={
+                        CONF_HOST: host,
+                        CONF_PORT: port,
+                        CONF_TOKEN: pair["token"],
+                        CONF_DEVICE_ID: pair["device_id"],
+                    },
+                )
+
+        return self.async_show_form(
+            step_id="zeroconf_confirm",
+            data_schema=_code_schema(),
+            description_placeholders=placeholders,
+            errors=errors,
+        )
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None

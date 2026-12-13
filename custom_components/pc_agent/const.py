@@ -2,6 +2,10 @@
 
 DOMAIN = "pc_agent"
 
+INTEGRATION_VERSION = "0.2.1"
+CARD_URL = "/pc_agent/pc-agent-card.js"
+CARD_DIRECTORY = "/pc_agent"
+
 DEFAULT_PORT = 8765
 DEFAULT_SCAN_INTERVAL = 2
 MIN_SCAN_INTERVAL = 1
@@ -22,3 +26,4 @@ CONF_SCAN_INTERVAL = "scan_interval"
 CONF_MIC_SCAN_INTERVAL = "mic_scan_interval"
 
 API_VERSION = 1
+

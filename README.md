@@ -11,10 +11,10 @@
 [![License](https://img.shields.io/github/license/gravity-ds/hass-pc-service)](LICENSE)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 
-> **Status: alpha.** macOS is the most complete platform. Windows and Linux can
-> already run applications, Steam games and the RDP client, while platform
-> activity sensors and events are still macOS-first. APIs and entity IDs may
-> change before 1.0.
+> **Status: alpha.** macOS and Windows both expose the full sensor, control
+> and event set; Linux can already run applications, Steam games and the RDP
+> client, while its platform adapters are still being filled in. APIs and
+> entity IDs may change before 1.0.
 
 ![PC Agent settings on desktop](docs/images/ui-desktop.jpg)
 
@@ -32,6 +32,10 @@ UI. There is no MQTT broker and no cloud dependency.
 
 ## Features
 
+- **Always-on on Windows** — the agent runs as a service from boot, while a
+  per-user helper adds window, audio, microphone and notification data after
+  logon. See [docs/SERVICE.md](docs/SERVICE.md).
+- **Discovery & card** — the agent advertises itself over mDNS, so Home Assistant offers it on the discovered list, and the integration ships a `custom:pc-agent-card` dashboard card with live gauges and quick actions.
 - **Sensors** — CPU, memory, uptime, disks, network throughput, battery,
   presence/idle, volume, microphone level, active app, active window title,
   fullscreen, microphone-in-use, audio output, headphones, network type
@@ -51,13 +55,13 @@ UI. There is no MQTT broker and no cloud dependency.
 | Capability | macOS | Windows | Linux |
 | --- | :---: | :---: | :---: |
 | CPU, memory, disks, network, battery | ✅ | ✅ | ✅ |
-| Lock / sleep / display / volume | ✅ | ⚠️ partial | ⚠️ partial |
-| Active app, title, fullscreen | ✅ | — | — |
-| Microphone level / in-use | ✅ | — | — |
-| Audio output / headphones / events | ✅ | — | — |
+| Lock / sleep / display / volume | ✅ | ✅ | ⚠️ partial |
+| Active app, title, fullscreen | ✅ | ✅ | — |
+| Microphone level / in-use | ✅ | ✅ | — |
+| Audio output / headphones / events | ✅ | ✅ | — |
 | Allowlisted apps, Steam, RDP | ✅ | ✅ | ✅ |
-| Wi-Fi / Ethernet + SSID | ✅ | — | — |
-| Notifications | ✅ | — | ⚠️ `notify-send` |
+| Wi-Fi / Ethernet + SSID | ✅ | ✅ | — |
+| Notifications | ✅ | ✅ | ⚠️ `notify-send` |
 
 “—” means the platform adapter is not implemented yet, not that the operating
 system cannot do it. Contributions are welcome.
@@ -114,9 +118,24 @@ xattr -d com.apple.quarantine ./pc-agent
 
 **Windows**
 
-Unzip the release and run `pc-agent.exe`. Allow the executable through the
-firewall when Windows asks. SmartScreen may warn about the unsigned binary;
-choose **More info → Run anyway**.
+Download `pc-agent-setup-<version>.exe` from
+[Releases](https://github.com/gravity-ds/hass-pc-service/releases) and run it.
+Approve the UAC prompt: the installer copies the agent to
+`C:\Program Files\PC Agent`, registers the **PC Agent** service, allows TCP
+8765 through the firewall, enables the session helper for every user and starts
+it right away. The settings page opens for pairing; the pairing code is also
+printed when using `-install` from an elevated prompt.
+
+```powershell
+# unattended install for images and scripts
+.\pc-agent-setup-0.4.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+```
+
+The service keeps answering Home Assistant before anyone logs in; helpers add
+the active window, volume, audio output, microphone, display and notification
+data after logon. SmartScreen may warn about the unsigned installer; choose
+**More info → Run anyway**. Manual installation, firewall and upgrade details
+are in [docs/SERVICE.md](docs/SERVICE.md).
 
 **Linux**
 
@@ -194,9 +213,19 @@ The integration creates a single device with:
 - number/switch: volume, mute;
 - select: Steam game;
 - event entities: session, app, audio, power;
-- notify: desktop toast (macOS);
+- notify: desktop toast (macOS, Windows);
 - device triggers: lock/unlock, login/logout, app started/activated/closed,
   headphones connected/disconnected, audio output changed, display on/off.
+
+### Discovery and dashboard card
+
+The agent advertises `_pcagent._tcp` over mDNS, so Home Assistant offers it as
+a discovered device (the pairing code is still required). The integration also
+serves the bundled `custom:pc-agent-card`, which appears in the dashboard card
+picker without any manual resource setup: live CPU/memory/disk gauges, network
+rates, uptime, active window, lock/sleep/display buttons, volume and mute.
+When Home Assistant runs in Docker without host networking, Docker does not
+forward mDNS; use **Add integration** with `host.docker.internal` instead.
 
 Example automation using an app trigger:
 
@@ -303,6 +332,7 @@ Build the macOS SSID helper:
 agent/                       Go agent
 custom_components/pc_agent/  Home Assistant integration (HACS)
 docs/                        Architecture, templates, screenshots
+installer/                   Inno Setup program for Windows
 scripts/                     Local install and helper build scripts
 .github/workflows/           CI and release workflows
 ```
@@ -310,13 +340,17 @@ scripts/                     Local install and helper build scripts
 ## Roadmap
 
 - [x] macOS sensors, controls, events, device triggers
+- [x] Windows sensors, controls, events, device triggers
+- [x] Windows service mode with per-user session helpers
+- [x] mDNS discovery and the bundled PC Agent dashboard card
 - [x] Allowlisted apps, Steam games, RDP client
 - [x] Wi-Fi/Ethernet + SSID helper
 - [x] Bilingual settings UI
 - [ ] Tray icon and autostart on all platforms
-- [ ] mDNS discovery and one-click pairing
+- [ ] macOS/Linux service equivalents (LaunchAgent/systemd user unit)
+- [ ] One-click pairing without entering the code
 - [ ] `media_player`, TTS, cover art
-- [ ] Full Windows/Linux activity adapters
+- [ ] Full Linux activity adapters
 - [ ] TLS and signed installers
 
 ## Contributing

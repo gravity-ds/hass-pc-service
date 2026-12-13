@@ -11,10 +11,9 @@
 [![License](https://img.shields.io/github/license/gravity-ds/hass-pc-service)](LICENSE)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 
-> **Статус: alpha.** macOS сейчас поддерживается полнее всего. На Windows и
-> Linux уже работают запуск приложений, Steam-игр и RDP-клиента, но системные
-> датчики активности и события пока macOS-first. До 1.0 API и entity ID могут
-> меняться.
+> **Статус: alpha.** macOS и Windows уже отдают полный набор датчиков, команд и
+> событий. На Linux работают запуск приложений, Steam-игр и RDP-клиента, а
+> системные адаптеры ещё дописываются. До 1.0 API и entity ID могут меняться.
 
 ![Настройки PC Agent на телефоне](docs/images/ui-mobile.jpg)
 
@@ -37,19 +36,25 @@ Assistant. Home Assistant опрашивает агент по локально�
 - **Запуск** — allowlist приложений, установленные Steam-игры и RDP-клиент.
   Home Assistant передаёт только ID; произвольные команды недоступны.
 - **Два языка** — английский и русский с сохранением выбора.
+- **Discovery и карточка** — агент анонсируется по mDNS, HA предлагает его в
+  найденных устройствах, а интеграция приносит карточку `custom:pc-agent-card`
+  с живыми индикаторами и быстрыми действиями.
+- **Работает всегда (Windows)** — агент живёт службой с загрузки, а helper в
+  сессии пользователя добавляет окно, звук, микрофон и уведомления после
+  входа. См. [docs/SERVICE.md](docs/SERVICE.md).
 
 ## Поддержка платформ
 
 | Возможность | macOS | Windows | Linux |
 | --- | :---: | :---: | :---: |
 | CPU, память, диски, сеть, батарея | ✅ | ✅ | ✅ |
-| Lock / sleep / дисплей / громкость | ✅ | ⚠️ частично | ⚠️ частично |
-| Активное приложение, заголовок, fullscreen | ✅ | — | — |
-| Уровень / занятость микрофона | ✅ | — | — |
-| Аудиовыход / наушники / события | ✅ | — | — |
+| Lock / sleep / дисплей / громкость | ✅ | ✅ | ⚠️ частично |
+| Активное приложение, заголовок, fullscreen | ✅ | ✅ | — |
+| Уровень / занятость микрофона | ✅ | ✅ | — |
+| Аудиовыход / наушники / события | ✅ | ✅ | — |
 | Allowlist приложений, Steam, RDP | ✅ | ✅ | ✅ |
-| Wi-Fi / Ethernet + SSID | ✅ | — | — |
-| Уведомления | ✅ | — | ⚠️ `notify-send` |
+| Wi-Fi / Ethernet + SSID | ✅ | ✅ | — |
+| Уведомления | ✅ | ✅ | ⚠️ `notify-send` |
 
 «—» означает, что адаптер платформы ещё не реализован, а не то, что ОС этого
 не умеет. Pull request'ы приветствуются.
@@ -104,9 +109,23 @@ xattr -d com.apple.quarantine ./pc-agent
 
 **Windows**
 
-Распакуй архив и запусти `pc-agent.exe`. Разреши приложению входящие
-соединения, если Windows спросит. SmartScreen может предупредить о
-неподписанном файле — выбери **More info → Run anyway**.
+Скачай `pc-agent-setup-<версия>.exe` из
+[Releases](https://github.com/gravity-ds/hass-pc-service/releases) и запусти.
+Подтверди UAC: установщик скопирует агент в `C:\Program Files\PC Agent`,
+зарегистрирует службу **PC Agent**, откроет TCP 8765 в firewall, включит helper
+для всех пользователей и запустит его сразу. Страница настроек откроется для
+пейринга; код также печатается при запуске `-install` из elevated-консоли.
+
+```powershell
+# тихая установка для образов и скриптов
+.\pc-agent-setup-0.4.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+```
+
+Служба отвечает Home Assistant ещё до входа в систему; helper добавляет окно,
+громкость, аудиовыход, микрофон, дисплей и уведомления после входа. SmartScreen
+может предупредить о неподписанном установщике — выбери **More info → Run
+anyway**. Ручная установка, firewall и обновление описаны в
+[docs/SERVICE.md](docs/SERVICE.md).
 
 **Linux**
 
@@ -180,9 +199,19 @@ Steam-игры находятся в локальной библиотеке а�
 - number/switch: громкость, mute;
 - select: Steam-игра;
 - event: session, app, audio, power;
-- notify: уведомление на ПК (macOS);
+- notify: уведомление на ПК (macOS, Windows);
 - device triggers: lock/unlock, login/logout, app started/activated/closed,
   headphones connected/disconnected, audio output changed, display on/off.
+
+### Discovery и карточка
+
+Агент анонсируется по mDNS как `_pcagent._tcp`, поэтому Home Assistant
+предлагает его в списке найденных устройств (код пейринга всё равно нужен).
+Интеграция сама отдаёт карточку `custom:pc-agent-card`: она появляется в
+выборе карточек без ручного добавления ресурса — живые шкалы CPU/памяти/диска,
+сеть, uptime, активное окно, кнопки lock/sleep/display, громкость и mute. Если
+Home Assistant в Docker без host network, Docker не пропускает mDNS — добавь
+интеграцию вручную через `host.docker.internal`.
 
 Пример автоматизации:
 
@@ -295,13 +324,17 @@ scripts/                     Локальная установка и helper SSI
 ## Roadmap
 
 - [x] macOS: датчики, управление, события, device triggers
+- [x] Windows: датчики, управление, события, device triggers
+- [x] Служба Windows + helper в сессии пользователя
+- [x] mDNS discovery и готовая карточка PC Agent
 - [x] Allowlist приложений, Steam, RDP-клиент
 - [x] Wi-Fi/Ethernet + helper SSID
 - [x] Двуязычный UI
 - [ ] Tray и автозапуск на всех платформах
-- [ ] mDNS и pairing в один клик
+- [ ] Аналоги службы для macOS/Linux (LaunchAgent/systemd user unit)
+- [ ] Пейринг в один клик без ввода кода
 - [ ] `media_player`, TTS, обложки
-- [ ] Полные адаптеры Windows/Linux
+- [ ] Полные адаптеры Linux
 - [ ] TLS и подписанные установщики
 
 ## Участие

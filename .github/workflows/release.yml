@@ -80,9 +80,48 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+  windows-installer:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Build agent
+        working-directory: agent
+        shell: pwsh
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path ..\dist | Out-Null
+          $version = $env:VERSION -replace '^v', ''
+          $env:CGO_ENABLED = "0"
+          go build -trimpath -ldflags "-s -w -X main.version=$version" -o ..\dist\pc-agent.exe ./cmd/pc-agent
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Build installer
+        shell: pwsh
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = $env:VERSION -replace '^v', ''
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { $iscc = "C:\ProgramData\chocolatey\bin\ISCC.exe" }
+          & $iscc "/DMyAppVersion=$version" "installer\pc-agent.iss"
+          if (!(Test-Path "dist\pc-agent-setup-$version.exe")) { throw "installer was not produced" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-installer
+          path: dist/pc-agent-setup-*.exe
+          if-no-files-found: error
+
   macos:
-    name: macOS ${{ matrix.arch }}
-    strategy:
+    name: macOS ${{ matrix.arch }}    strategy:
       fail-fast: false
       matrix:
         include:
@@ -149,7 +188,7 @@ jobs:
 
   publish:
     name: Publish GitHub release
-    needs: [linux, windows, macos, integration]
+    needs: [linux, windows, windows-installer, macos, integration]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -161,7 +200,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum *.tar.gz *.zip > checksums.txt
+          sha256sum *.tar.gz *.zip *.exe > checksums.txt
           cat checksums.txt
       - uses: softprops/action-gh-release@v2
         with:

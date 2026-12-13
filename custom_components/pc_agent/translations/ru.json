@@ -1,6 +1,14 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
+      "zeroconf_confirm": {
+        "title": "Добавить {name}",
+        "description": "PC Agent найден по адресу {host}:{port}. Открой {ui} на этом ПК, сгенерируй код сопряжения и введи его здесь.",
+        "data": {
+          "code": "Код сопряжения"
+        }
+      },
       "user": {
         "title": "Подключение к PC Agent",
         "description": "Укажите адрес PC Agent и код сопряжения со страницы настроек агента.",

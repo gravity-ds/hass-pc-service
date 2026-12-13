@@ -21,16 +21,26 @@ type Bus struct {
 	mu     sync.RWMutex
 	events []Event
 	nextID int64
+
+	subMu sync.RWMutex
+	subs  []func(Event)
 }
 
 func NewBus() *Bus {
 	return &Bus{events: make([]Event, 0, maxEvents), nextID: 1}
 }
 
+// Subscribe registers a callback for every event published after this call.
+// Callbacks run synchronously on the publisher's goroutine and must not block.
+func (b *Bus) Subscribe(fn func(Event)) {
+	b.subMu.Lock()
+	defer b.subMu.Unlock()
+	b.subs = append(b.subs, fn)
+}
+
 // Publish appends an event and returns it.
 func (b *Bus) Publish(eventType string, data map[string]any) Event {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	event := Event{
 		ID:        b.nextID,
 		Type:      eventType,
@@ -41,6 +51,14 @@ func (b *Bus) Publish(eventType string, data map[string]any) Event {
 	b.events = append(b.events, event)
 	if len(b.events) > maxEvents {
 		b.events = b.events[len(b.events)-maxEvents:]
+	}
+	b.mu.Unlock()
+
+	b.subMu.RLock()
+	subscribers := b.subs
+	b.subMu.RUnlock()
+	for _, fn := range subscribers {
+		fn(event)
 	}
 	return event
 }

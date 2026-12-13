@@ -64,6 +64,11 @@ type Config struct {
 
 	// Language is the local UI language: "en" or "ru".
 	Language string `json:"language,omitempty"`
+
+	// SessionToken authenticates helpers that run inside a user session when
+	// the agent runs as a service. It is written to session.token next to the
+	// config and never leaves the machine.
+	SessionToken string `json:"session_token,omitempty"`
 }
 
 // Store provides concurrency-safe access to Config.
@@ -80,6 +85,34 @@ func DefaultPath() (string, error) {
 		return "", fmt.Errorf("resolve user config dir: %w", err)
 	}
 	return filepath.Join(dir, "pc-agent", "config.json"), nil
+}
+
+// DefaultServicePath returns the machine-wide config path used by the service.
+// On Windows it lives under ProgramData so every user session shares one
+// pairing and one device identity.
+func DefaultServicePath() (string, error) {
+	if shared := os.Getenv("ProgramData"); shared != "" {
+		return filepath.Join(shared, "pc-agent", "config.json"), nil
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve shared config dir: %w", err)
+	}
+	return filepath.Join(dir, "pc-agent", "config.json"), nil
+}
+
+// TokenPath returns the helper token file next to a config file.
+func TokenPath(configPath string) string {
+	return filepath.Join(filepath.Dir(configPath), "session.token")
+}
+
+// DefaultTokenPath returns the helper token next to the machine-wide config.
+func DefaultTokenPath() (string, error) {
+	path, err := DefaultServicePath()
+	if err != nil {
+		return "", err
+	}
+	return TokenPath(path), nil
 }
 
 // LoadOrCreate reads the config at path, creating defaults when needed.
@@ -159,6 +192,13 @@ func ensureDefaults(cfg *Config) bool {
 	if cfg.DangerousActions == nil {
 		cfg.DangerousActions = map[string]bool{}
 		changed = true
+	}
+	if cfg.SessionToken == "" {
+		token, err := auth.GenerateToken()
+		if err == nil {
+			cfg.SessionToken = token
+			changed = true
+		}
 	}
 	for _, action := range []string{"lock", "sleep", "monitor_off"} {
 		if _, ok := cfg.DangerousActions[action]; !ok {
