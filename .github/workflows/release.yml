@@ -121,7 +121,8 @@ jobs:
           if-no-files-found: error
 
   macos:
-    name: macOS ${{ matrix.arch }}    strategy:
+    name: macOS ${{ matrix.arch }}
+    strategy:
       fail-fast: false
       matrix:
         include:
@@ -200,7 +201,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum *.tar.gz *.zip *.exe > checksums.txt
+          sha256sum -- *.tar.gz *.zip *.exe > checksums.txt
           cat checksums.txt
       - uses: softprops/action-gh-release@v3
         with:
