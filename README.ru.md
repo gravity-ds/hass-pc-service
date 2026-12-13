@@ -106,25 +106,23 @@ xattr -d com.apple.quarantine ./pc-agent
 
 **Windows**
 
-Распакуй архив и запусти `pc-agent.exe`. Разреши приложению входящие
-соединения, если Windows спросит. SmartScreen может предупредить о
-неподписанном файле — выбери **More info → Run anyway**. Уведомления на
-рабочем столе приходят от имени **PC Agent**: агент регистрирует это имя в
-профиле пользователя при первом использовании. Захват уровня микрофона
-открывает устройство ввода только после включения в локальном UI.
-
-Чтобы агент жил с загрузки, установи службу (от администратора) и helper для
-каждого пользователя:
+Скачай `pc-agent-setup-<версия>.exe` из
+[Releases](https://github.com/gravity-ds/hass-pc-service/releases) и запусти.
+Подтверди UAC: установщик скопирует агент в `C:\Program Files\PC Agent`,
+зарегистрирует службу **PC Agent**, откроет TCP 8765 в firewall, включит helper
+для всех пользователей и запустит его сразу. Страница настроек откроется для
+пейринга; код также печатается при запуске `-install` из elevated-консоли.
 
 ```powershell
-& "C:\Program Files\PC Agent\pc-agent.exe" -install-service   # от администратора
-& "C:\Program Files\PC Agent\pc-agent.exe" -install-session   # под каждым пользователем
+# тихая установка для образов и скриптов
+.\pc-agent-setup-0.4.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 Служба отвечает Home Assistant ещё до входа в систему; helper добавляет окно,
-громкость, аудиовыход, микрофон, дисплей и уведомления. Подробности — firewall,
-обновление, диагностика — в [docs/SERVICE.md](docs/SERVICE.md). Без службы агент
-работает одним standalone-процессом, как раньше.
+громкость, аудиовыход, микрофон, дисплей и уведомления после входа. SmartScreen
+может предупредить о неподписанном установщике — выбери **More info → Run
+anyway**. Ручная установка, firewall и обновление описаны в
+[docs/SERVICE.md](docs/SERVICE.md).
 
 **Linux**
 

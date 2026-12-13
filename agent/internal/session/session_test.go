@@ -139,6 +139,30 @@ func TestHostRejectsWrongSecret(t *testing.T) {
 	}
 }
 
+func TestHostCloseSendsShutdown(t *testing.T) {
+	host, _ := testHost(t, "secret")
+	conn, decoder := dialHelper(t, host, "secret", 1)
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+
+	var settings message
+	if err := decoder.Decode(&settings); err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	if settings.Kind != kindSettings {
+		t.Fatalf("got %q, want the settings greeting", settings.Kind)
+	}
+
+	host.Close()
+
+	var msg message
+	if err := decoder.Decode(&msg); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if msg.Kind != kindShutdown {
+		t.Fatalf("got %q, want %q", msg.Kind, kindShutdown)
+	}
+}
+
 func TestSnapshotApplyKeepsMachineFields(t *testing.T) {
 	base := state.State{CPUPercent: 12, MemoryPercent: 34}
 	locked := true

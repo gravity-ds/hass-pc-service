@@ -31,64 +31,75 @@ Roles are selected with `-mode`:
 Do not run `standalone` while the service is installed: both would try to bind
 ports 8765 and 8766.
 
-## Install
+## Install with the setup program
 
-1. Put `pc-agent.exe` somewhere permanent, for example
-   `C:\Program Files\PC Agent\pc-agent.exe`.
-2. Open an **elevated** PowerShell and register the service:
+Download `pc-agent-setup-<version>.exe` from the releases page and run it. The
+installer asks for elevation once and then:
 
-   ```powershell
-   & "C:\Program Files\PC Agent\pc-agent.exe" -install-service
-   sc.exe query PCAgent
-   ```
+1. stops an old `PCAgent` service and any running helper;
+2. copies `pc-agent.exe` to `%ProgramFiles%\PC Agent`;
+3. runs `pc-agent.exe -install`, which creates `%ProgramData%\pc-agent` with an
+   explicit ACL, migrates an existing per-user config (device identity and
+   pairing tokens), registers the service for automatic start with
+   restart-on-failure, adds the inbound firewall rule for TCP 8765, writes the
+   machine-wide `Run` entry that starts a helper for every user at logon and
+   starts a helper in the current session;
+4. opens <http://127.0.0.1:8766> for pairing.
 
-   This creates `%ProgramData%\pc-agent\` with an explicit ACL, registers the
-   service for automatic start, enables restart-on-failure and starts it. The
-   config and logs live in that directory (`config.json`, `agent.log`,
-   `session.token`).
+Unattended install for images and deployment scripts:
 
-3. Allow inbound TCP 8765 so Home Assistant can reach the agent:
+```powershell
+.\pc-agent-setup-0.4.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+```
 
-   ```powershell
-   New-NetFirewallRule -DisplayName "PC Agent" -Direction Inbound -Protocol TCP `
-     -LocalPort 8765 -Action Allow -Program "C:\Program Files\PC Agent\pc-agent.exe"
-   ```
+`-install` from an elevated shell does the same without the setup wrapper and
+prints the pairing code when the device is not paired yet:
 
-4. As the **desktop user** (no elevation needed), enable the helper:
+```powershell
+& "C:\Program Files\PC Agent\pc-agent.exe" -install
+```
 
-   ```powershell
-   & "C:\Program Files\PC Agent\pc-agent.exe" -install-session
-   ```
+## Manual install
 
-   The helper is added to the per-user `Run` key and started immediately.
-   Repeat for every account that should report session data.
+The granular commands remain available for debugging:
 
-5. Open <http://127.0.0.1:8766>, generate a pairing code and add the
-   integration in Home Assistant.
+```powershell
+& "C:\Program Files\PC Agent\pc-agent.exe" -install-service   # elevated
+& "C:\Program Files\PC Agent\pc-agent.exe" -install-session   # optional, per user
+```
+
+`-install-service` only registers the service. `-install-session` writes a
+per-user `Run` entry and is useful when the machine-wide entry was skipped.
+Either way, open <http://127.0.0.1:8766>, generate a pairing code and add the
+integration in Home Assistant.
 
 ## Upgrade
 
-Stop the service, replace the executable, start it again:
+Run the setup program of the new version. It stops the service and helpers,
+replaces the binary and reinstalls the service; the config and pairing stay in
+`%ProgramData%\pc-agent`.
+
+To upgrade by hand:
 
 ```powershell
-sc.exe stop PCAgent
-sc.exe start PCAgent
+& "C:\Program Files\PC Agent\pc-agent.exe" -uninstall     # elevated, keeps data
+copy /Y pc-agent.exe "C:\Program Files\PC Agent\pc-agent.exe"
+& "C:\Program Files\PC Agent\pc-agent.exe" -install       # elevated
 ```
-
-Run `-install-session` again only if the helper entry was removed. The Run key
-stores the executable path, so moving the binary requires reinstalling the
-helper entry.
 
 ## Uninstall
 
+Use **Settings → Apps → PC Agent → Uninstall**. The uninstaller runs
+`pc-agent.exe -uninstall`, which stops the service, removes the firewall rule
+and the autostart entry.
+
+For a clean removal including the device identity and paired tokens:
+
 ```powershell
-& "C:\Program Files\PC Agent\pc-agent.exe" -uninstall-session   # as the user
-& "C:\Program Files\PC Agent\pc-agent.exe" -uninstall-service   # elevated
-Remove-NetFirewallRule -DisplayName "PC Agent"
+& "C:\Program Files\PC Agent\pc-agent.exe" -uninstall -purge   # elevated
 ```
 
-The shared directory `%ProgramData%\pc-agent\` is kept; delete it manually to
-remove the device identity and paired tokens.
+`%ProgramData%\pc-agent\` is kept by default so a reinstall keeps the pairing.
 
 ## Security
 
@@ -108,10 +119,11 @@ remove the device identity and paired tokens.
 
 - `Get-Content "$env:ProgramData\pc-agent\agent.log" -Tail 50` — service log.
 - `sc.exe query PCAgent` — service state.
-- `Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"` —
-  helper autostart entry (`PCAgentSession`).
-- If the start fails with "Access is denied", the service was installed from a
-  non-elevated shell.
+- `Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run"` —
+  machine-wide helper autostart entry (`PCAgentSession`). A stale per-user entry
+  is removed by `-install`.
+- `Get-Process pc-agent` — the service and one helper per logged-in session.
+- If the start fails with "Access is denied", the command was not run elevated.
 - If Home Assistant cannot connect, check the firewall rule and that nothing
   else owns TCP 8765 (`Get-NetTCPConnection -LocalPort 8765`).
 - A helper without a token logs `read helper token ... is the service

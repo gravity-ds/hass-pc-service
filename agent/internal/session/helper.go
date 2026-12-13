@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -24,6 +25,9 @@ const (
 	retryDelay    = 3 * time.Second
 	maxLineBytes  = 1 << 20
 )
+
+// errShutdown tells Run to stop instead of reconnecting.
+var errShutdown = errors.New("host requested shutdown")
 
 // Helper runs inside one interactive user session and reports session state to
 // the host service.
@@ -77,12 +81,33 @@ func currentUserName() string {
 
 // Run connects to the host and reconnects until ctx is cancelled.
 func (h *Helper) Run(ctx context.Context) {
+	release, ok := acquireInstanceMutex(10 * time.Second)
+	if !ok {
+		h.logger.Info("another session helper is already running")
+		return
+	}
+	defer release()
+
 	h.bus.Subscribe(func(event events.Event) {
 		h.forward(events.Event{Type: event.Type, Data: event.Data})
 	})
+	failures := 0
 	for {
-		if err := h.session(ctx); err != nil {
+		connected, err := h.session(ctx)
+		if errors.Is(err, errShutdown) {
+			h.logger.Info("host stopped the session helper")
+			return
+		}
+		if connected {
+			failures = 0
+		}
+		if err != nil {
 			h.logger.Warn("session helper disconnected", "error", err)
+		}
+		failures++
+		if failures > 60 {
+			h.logger.Warn("giving up on the host; start the helper again after the service is up")
+			return
 		}
 		select {
 		case <-ctx.Done():
@@ -92,10 +117,10 @@ func (h *Helper) Run(ctx context.Context) {
 	}
 }
 
-func (h *Helper) session(ctx context.Context) error {
+func (h *Helper) session(ctx context.Context) (bool, error) {
 	conn, err := net.DialTimeout("tcp4", h.address, dialTimeout)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer conn.Close()
 
@@ -107,7 +132,7 @@ func (h *Helper) session(ctx context.Context) error {
 		User:    h.user,
 		Version: h.version,
 	}); err != nil {
-		return err
+		return false, err
 	}
 
 	h.mu.Lock()
@@ -132,15 +157,17 @@ func (h *Helper) session(ctx context.Context) error {
 		// the host closes the socket when this helper disappears.
 		if !scanner.Scan() {
 			if err := scanner.Err(); err != nil {
-				return err
+				return true, err
 			}
-			return context.Canceled
+			return true, context.Canceled
 		}
 		var msg message
 		if err := json.Unmarshal(scanner.Bytes(), &msg); err != nil {
 			continue
 		}
 		switch msg.Kind {
+		case kindShutdown:
+			return true, errShutdown
 		case kindSettings:
 			if msg.Settings != nil {
 				h.applySettings(*msg.Settings)

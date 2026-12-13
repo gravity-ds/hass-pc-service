@@ -117,24 +117,24 @@ xattr -d com.apple.quarantine ./pc-agent
 
 **Windows**
 
-Unzip the release and run `pc-agent.exe`. Allow the executable through the
-firewall when Windows asks. SmartScreen may warn about the unsigned binary;
-choose **More info → Run anyway**. Desktop notifications appear as **PC Agent**;
-the agent registers that name per user on first use. Microphone level capture
-opens the default input device only after you enable it in the local UI.
-
-To keep the agent running from boot, install the Windows service (elevated) and
-the per-user session helper:
+Download `pc-agent-setup-<version>.exe` from
+[Releases](https://github.com/gravity-ds/hass-pc-service/releases) and run it.
+Approve the UAC prompt: the installer copies the agent to
+`C:\Program Files\PC Agent`, registers the **PC Agent** service, allows TCP
+8765 through the firewall, enables the session helper for every user and starts
+it right away. The settings page opens for pairing; the pairing code is also
+printed when using `-install` from an elevated prompt.
 
 ```powershell
-& "C:\Program Files\PC Agent\pc-agent.exe" -install-service   # elevated
-& "C:\Program Files\PC Agent\pc-agent.exe" -install-session   # as each user
+# unattended install for images and scripts
+.\pc-agent-setup-0.4.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
-The service answers Home Assistant before anyone logs in; the helper adds
-active window, volume, audio output, microphone, display and notification data.
-See [docs/SERVICE.md](docs/SERVICE.md) for firewall, upgrade and troubleshooting
-details. Without the service the agent still runs as one standalone process.
+The service keeps answering Home Assistant before anyone logs in; helpers add
+the active window, volume, audio output, microphone, display and notification
+data after logon. SmartScreen may warn about the unsigned installer; choose
+**More info → Run anyway**. Manual installation, firewall and upgrade details
+are in [docs/SERVICE.md](docs/SERVICE.md).
 
 **Linux**
 
@@ -321,6 +321,7 @@ Build the macOS SSID helper:
 agent/                       Go agent
 custom_components/pc_agent/  Home Assistant integration (HACS)
 docs/                        Architecture, templates, screenshots
+installer/                   Inno Setup program for Windows
 scripts/                     Local install and helper build scripts
 .github/workflows/           CI and release workflows
 ```

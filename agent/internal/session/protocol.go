@@ -21,6 +21,7 @@ const (
 	kindAction   = "action"
 	kindResult   = "result"
 	kindSettings = "settings"
+	kindShutdown = "shutdown"
 )
 
 // Settings are the privacy switches the host pushes to a helper.

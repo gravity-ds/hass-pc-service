@@ -100,6 +100,11 @@ Windows agent therefore runs in two roles:
 - `standalone` remains the default mode and the only one used on macOS and
   Linux today.
 
+The Inno Setup program in `installer/` copies the binary to `%ProgramFiles%`,
+runs `pc-agent.exe -install`, opens the firewall, registers the machine-wide
+logon helper and opens the local UI. Silent install is supported with Inno's
+`/VERYSILENT` switch.
+
 See [SERVICE.md](SERVICE.md) for installation, firewall, upgrades and
 troubleshooting.
 
@@ -172,8 +177,8 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 - **M0 (done):** Go API, pairing, macOS sensors/controls, HA config flow,
   coordinator, sensors/binary sensors/buttons/number/switch/notify, tests.
 - **M1 (in progress):** Windows parity for sensors/controls/events and the
-  service + session helper split (done); Linux parity; mDNS; tray; installers;
-  CI; HACS custom release.
+  service + session helper split (done); Windows setup program; Linux parity;
+  mDNS; tray; CI; HACS custom release.
 - **M2:** `media_player`, notification actions, device triggers/actions,
   diagnostics/repairs polish, TLS, macOS beta hardening.
 - **M3:** cover art/TTS, active app, update entity, HACS default.

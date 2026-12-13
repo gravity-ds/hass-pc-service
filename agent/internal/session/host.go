@@ -286,6 +286,24 @@ func (h *Host) UpdateSettings(settings Settings) {
 	}
 }
 
+// Close tells every helper to exit and stops accepting new ones. It is used
+// when the service stops, so helpers do not linger after an uninstall.
+func (h *Host) Close() {
+	if h.listener != nil {
+		_ = h.listener.Close()
+	}
+	h.mu.RLock()
+	clients := make([]*helperConn, 0, len(h.conns))
+	for _, client := range h.conns {
+		clients = append(clients, client)
+	}
+	h.mu.RUnlock()
+	for _, client := range clients {
+		_ = client.send(message{Kind: kindShutdown})
+		_ = client.conn.Close()
+	}
+}
+
 func (h *Host) sendSettings(client *helperConn) {
 	h.mu.RLock()
 	settings := h.settings

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 — 2026-12-13
+
+- Added a one-step Windows setup program built with Inno Setup: it stops an
+  older install, copies the agent to `C:\Program Files\PC Agent`, installs the
+  service, opens TCP 8765 in the firewall, enables the machine-wide session
+  helper and starts it, then opens the pairing page.
+- New `-install` / `-uninstall` commands reproduce the same setup from an
+  elevated shell; `-purge` also removes pairing data on uninstall.
+- `-install` migrates an existing per-user config so the device identity and
+  paired tokens survive the move to service mode.
+- Session helpers exit when the service stops and allow only one helper per
+  session.
+- The release workflow now publishes `pc-agent-setup-<version>.exe`.
+
 ## 0.3.0 — 2026-12-07
 
 - Windows can now run as an always-on service with one helper per interactive

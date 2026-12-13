@@ -12,3 +12,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
+
+# Windows installer output
+dist/
+agent/pc-agent.exe

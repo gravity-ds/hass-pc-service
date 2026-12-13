@@ -31,5 +31,23 @@ func UninstallSession() error { return errUnsupported }
 // SessionTaskRunning is always false outside Windows.
 func SessionTaskRunning() bool { return false }
 
+// IsElevated is meaningless outside Windows.
+func IsElevated() bool { return true }
+
+// EnsureMachineAutostart is not available outside Windows.
+func EnsureMachineAutostart(string) error { return errUnsupported }
+
+// RemoveMachineAutostart is not available outside Windows.
+func RemoveMachineAutostart() error { return errUnsupported }
+
+// StartSessionHelper is not available outside Windows.
+func StartSessionHelper(string) error { return errUnsupported }
+
+// EnsureFirewall is not available outside Windows.
+func EnsureFirewall(string) error { return errUnsupported }
+
+// RemoveFirewall is not available outside Windows.
+func RemoveFirewall() error { return errUnsupported }
+
 // Executable is not needed outside Windows.
 func Executable() (string, error) { return "", errUnsupported }
