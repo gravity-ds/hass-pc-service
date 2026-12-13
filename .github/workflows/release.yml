@@ -121,7 +121,8 @@ jobs:
           if-no-files-found: error
 
   macos:
-    name: macOS ${{ matrix.arch }}    strategy:
+    name: macOS ${{ matrix.arch }}
+    strategy:
       fail-fast: false
       matrix:
         include:
