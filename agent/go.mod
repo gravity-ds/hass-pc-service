@@ -10,7 +10,7 @@ require (
 	github.com/moutend/go-wca v0.3.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	golang.org/x/sys v0.51.0
-	howett.net/plist v1.0.0
+	howett.net/plist v1.0.1
 )
 
 require (
