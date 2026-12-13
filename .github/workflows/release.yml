@@ -201,7 +201,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum *.tar.gz *.zip *.exe > checksums.txt
+          sha256sum -- *.tar.gz *.zip *.exe > checksums.txt
           cat checksums.txt
       - uses: softprops/action-gh-release@v3
         with:
