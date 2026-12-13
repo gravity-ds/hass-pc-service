@@ -36,6 +36,9 @@ Assistant. Home Assistant опрашивает агент по локально�
 - **Запуск** — allowlist приложений, установленные Steam-игры и RDP-клиент.
   Home Assistant передаёт только ID; произвольные команды недоступны.
 - **Два языка** — английский и русский с сохранением выбора.
+- **Discovery и карточка** — агент анонсируется по mDNS, HA предлагает его в
+  найденных устройствах, а интеграция приносит карточку `custom:pc-agent-card`
+  с живыми индикаторами и быстрыми действиями.
 - **Работает всегда (Windows)** — агент живёт службой с загрузки, а helper в
   сессии пользователя добавляет окно, звук, микрофон и уведомления после
   входа. См. [docs/SERVICE.md](docs/SERVICE.md).
@@ -200,6 +203,16 @@ Steam-игры находятся в локальной библиотеке а�
 - device triggers: lock/unlock, login/logout, app started/activated/closed,
   headphones connected/disconnected, audio output changed, display on/off.
 
+### Discovery и карточка
+
+Агент анонсируется по mDNS как `_pcagent._tcp`, поэтому Home Assistant
+предлагает его в списке найденных устройств (код пейринга всё равно нужен).
+Интеграция сама отдаёт карточку `custom:pc-agent-card`: она появляется в
+выборе карточек без ручного добавления ресурса — живые шкалы CPU/памяти/диска,
+сеть, uptime, активное окно, кнопки lock/sleep/display, громкость и mute. Если
+Home Assistant в Docker без host network, Docker не пропускает mDNS — добавь
+интеграцию вручную через `host.docker.internal`.
+
 Пример автоматизации:
 
 ```yaml
@@ -313,12 +326,13 @@ scripts/                     Локальная установка и helper SSI
 - [x] macOS: датчики, управление, события, device triggers
 - [x] Windows: датчики, управление, события, device triggers
 - [x] Служба Windows + helper в сессии пользователя
+- [x] mDNS discovery и готовая карточка PC Agent
 - [x] Allowlist приложений, Steam, RDP-клиент
 - [x] Wi-Fi/Ethernet + helper SSID
 - [x] Двуязычный UI
 - [ ] Tray и автозапуск на всех платформах
 - [ ] Аналоги службы для macOS/Linux (LaunchAgent/systemd user unit)
-- [ ] mDNS и pairing в один клик
+- [ ] Пейринг в один клик без ввода кода
 - [ ] `media_player`, TTS, обложки
 - [ ] Полные адаптеры Linux
 - [ ] TLS и подписанные установщики

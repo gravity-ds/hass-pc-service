@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -23,6 +25,8 @@ from .api import (
     PCAgentError,
 )
 from .const import (
+    CARD_DIRECTORY,
+    CARD_URL,
     CONF_DEVICE_ID,
     CONF_HOST,
     CONF_MIC_SCAN_INTERVAL,
@@ -33,6 +37,7 @@ from .const import (
     DEFAULT_MIC_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    INTEGRATION_VERSION,
 )
 from .coordinator import (
     PCAgentActivityCoordinator,
@@ -41,6 +46,9 @@ from .coordinator import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+CARD_PATH = Path(__file__).parent / "www"
+CARD_REGISTERED = f"{DOMAIN}_card_registered"
 
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
@@ -92,8 +100,37 @@ class PCAgentRuntimeData:
 PCAgentConfigEntry = ConfigEntry
 
 
+async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
+    """Register the bundled Lovelace card when the integration is loaded."""
+    await _async_register_card(hass)
+    return True
+
+
+async def _async_register_card(hass: HomeAssistant) -> None:
+    """Serve the PC Agent card and make it available to the frontend."""
+    if hass.data.get(CARD_REGISTERED):
+        return
+    hass.data[CARD_REGISTERED] = True
+
+    try:
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(CARD_DIRECTORY, str(CARD_PATH), False)]
+        )
+    except Exception as err:  # noqa: BLE001 - never fail setup for a card
+        _LOGGER.warning("Could not serve the PC Agent card: %s", err)
+        return
+
+    try:
+        from homeassistant.components.frontend import add_extra_js_url
+
+        add_extra_js_url(hass, f"{CARD_URL}?v={INTEGRATION_VERSION}")
+    except Exception as err:  # noqa: BLE001 - frontend may be disabled
+        _LOGGER.debug("Could not register the PC Agent card module: %s", err)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: PCAgentConfigEntry) -> bool:
     """Set up PC Agent from a config entry."""
+    await _async_register_card(hass)
     host = entry.data[CONF_HOST]
     port = entry.data[CONF_PORT]
     client = PCAgentClient(

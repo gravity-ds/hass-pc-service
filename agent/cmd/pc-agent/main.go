@@ -21,6 +21,7 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/api"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/collect"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/config"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/discovery"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/events"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/pairing"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/service"
@@ -28,7 +29,7 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/ui"
 )
 
-var version = "0.4.1"
+var version = "0.4.2"
 
 const defaultHelperAddress = "127.0.0.1:8767"
 
@@ -361,6 +362,15 @@ func runStandalone(logger *slog.Logger, configPath string, startPairing bool) er
 	go serve(ctx, "api", apiAddr, apiServer.Handler(), logger)
 	go serve(ctx, "ui", uiAddr, uiServer.Handler(), logger)
 
+	discovery.Advertise(ctx, logger, discovery.Options{
+		Name:       cfg.DeviceName,
+		DeviceID:   cfg.DeviceID,
+		Version:    version,
+		APIVersion: api.APIVersion,
+		Port:       cfg.APIPort,
+		UIPort:     cfg.UIPort,
+	})
+
 	logger.Info("PC Agent started",
 		"device", cfg.DeviceName,
 		"device_id", cfg.DeviceID,
@@ -455,6 +465,15 @@ func runHost(ctx context.Context, store *config.Store, logger *slog.Logger, help
 	uiAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.UIPort))
 	go serve(ctx, "api", apiAddr, apiServer.Handler(), logger)
 	go serve(ctx, "ui", uiAddr, uiServer.Handler(), logger)
+
+	discovery.Advertise(ctx, logger, discovery.Options{
+		Name:       cfg.DeviceName,
+		DeviceID:   cfg.DeviceID,
+		Version:    version,
+		APIVersion: api.APIVersion,
+		Port:       cfg.APIPort,
+		UIPort:     cfg.UIPort,
+	})
 
 	logger.Info("PC Agent host started",
 		"device", cfg.DeviceName,

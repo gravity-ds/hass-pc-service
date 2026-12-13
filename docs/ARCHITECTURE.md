@@ -56,6 +56,9 @@ PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
   `CGO_ENABLED=0`; macOS uses miniaudio/malgo.
 - State model lives in `internal/state`; the collector replaces snapshots under
   a mutex, so API reads are cheap and race-free.
+- `internal/discovery` advertises `_pcagent._tcp` over mDNS with the device id,
+  name, API version and UI port, so Home Assistant can offer the agent as a
+  discovered integration. Pairing still needs the code from the local UI.
 - Microphone level uses `internal/microphone` (malgo/miniaudio): 16 kHz mono
   S16, RMS mapped from -60..0 dBFS to 0..100%, fast attack/slow release. It is
   started only when enabled.
@@ -120,6 +123,11 @@ troubleshooting.
   `update` and `device_action` are planned.
 - Capabilities from `/info` decide which entities are created; hardware changes
   trigger an entry reload.
+- Zeroconf discovery: the manifest declares `_pcagent._tcp.local.`; the config
+  flow shows the discovered device name and asks only for the pairing code.
+- The integration serves `www/pc-agent-card.js` and registers it with
+  `frontend.add_extra_js_url`, so `custom:pc-agent-card` is available in the
+  card picker and has a visual editor.
 - Config flow: host, port, pairing code. Reauth uses a new code. Reconfigure
   changes the address without pairing again. Options: poll and microphone
   intervals.

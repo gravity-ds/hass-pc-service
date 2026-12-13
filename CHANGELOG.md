@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.2 — 2026-12-13
+
+- The agent advertises `_pcagent._tcp` over mDNS, so Home Assistant lists it as
+  a discovered device; only the pairing code has to be entered.
+- The integration now ships `custom:pc-agent-card` and registers it with the
+  frontend automatically: live CPU/memory/disk gauges, network rates, uptime,
+  active window, lock/sleep/display actions, volume and mute, plus a visual
+  editor. No manual Lovelace resource is needed.
+- Added a zeroconf config flow with English/Russian strings and tests.
+- Docker Desktop does not forward mDNS from the Windows host; HA in bridge mode
+  still uses `host.docker.internal` for manual setup.
+
 ## 0.4.1 — 2026-12-13
 
 - The service now writes `agent.log`: the log writer no longer stops at the

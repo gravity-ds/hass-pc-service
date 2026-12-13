@@ -35,6 +35,7 @@ UI. There is no MQTT broker and no cloud dependency.
 - **Always-on on Windows** — the agent runs as a service from boot, while a
   per-user helper adds window, audio, microphone and notification data after
   logon. See [docs/SERVICE.md](docs/SERVICE.md).
+- **Discovery & card** — the agent advertises itself over mDNS, so Home Assistant offers it on the discovered list, and the integration ships a `custom:pc-agent-card` dashboard card with live gauges and quick actions.
 - **Sensors** — CPU, memory, uptime, disks, network throughput, battery,
   presence/idle, volume, microphone level, active app, active window title,
   fullscreen, microphone-in-use, audio output, headphones, network type
@@ -216,6 +217,16 @@ The integration creates a single device with:
 - device triggers: lock/unlock, login/logout, app started/activated/closed,
   headphones connected/disconnected, audio output changed, display on/off.
 
+### Discovery and dashboard card
+
+The agent advertises `_pcagent._tcp` over mDNS, so Home Assistant offers it as
+a discovered device (the pairing code is still required). The integration also
+serves the bundled `custom:pc-agent-card`, which appears in the dashboard card
+picker without any manual resource setup: live CPU/memory/disk gauges, network
+rates, uptime, active window, lock/sleep/display buttons, volume and mute.
+When Home Assistant runs in Docker without host networking, Docker does not
+forward mDNS; use **Add integration** with `host.docker.internal` instead.
+
 Example automation using an app trigger:
 
 ```yaml
@@ -331,12 +342,13 @@ scripts/                     Local install and helper build scripts
 - [x] macOS sensors, controls, events, device triggers
 - [x] Windows sensors, controls, events, device triggers
 - [x] Windows service mode with per-user session helpers
+- [x] mDNS discovery and the bundled PC Agent dashboard card
 - [x] Allowlisted apps, Steam games, RDP client
 - [x] Wi-Fi/Ethernet + SSID helper
 - [x] Bilingual settings UI
 - [ ] Tray icon and autostart on all platforms
 - [ ] macOS/Linux service equivalents (LaunchAgent/systemd user unit)
-- [ ] mDNS discovery and one-click pairing
+- [ ] One-click pairing without entering the code
 - [ ] `media_player`, TTS, cover art
 - [ ] Full Linux activity adapters
 - [ ] TLS and signed installers

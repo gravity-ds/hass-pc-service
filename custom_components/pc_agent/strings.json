@@ -1,6 +1,14 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
+      "zeroconf_confirm": {
+        "title": "Add {name}",
+        "description": "PC Agent was found at {host}:{port}. Open {ui} on the PC, generate a pairing code and enter it here.",
+        "data": {
+          "code": "Pairing code"
+        }
+      },
       "user": {
         "title": "Connect to PC Agent",
         "description": "Enter the address of the PC Agent and the pairing code shown in its local settings page.",

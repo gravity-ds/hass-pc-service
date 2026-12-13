@@ -1,10 +1,17 @@
 """Config flow tests for PC Agent."""
 
+from ipaddress import IPv4Address
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+try:
+    from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+except ImportError:  # pragma: no cover - older Home Assistant
+    from homeassistant.components.zeroconf import ZeroconfServiceInfo
 
 from custom_components.pc_agent.const import (
     CONF_CODE,
@@ -63,6 +70,93 @@ async def test_user_flow_creates_entry(hass):
     assert result["data"][CONF_HOST] == "192.168.1.50"
     assert result["data"][CONF_PORT] == 8765
     assert result["data"][CONF_TOKEN] == "test-token"
+
+
+@pytest.mark.asyncio
+async def test_zeroconf_flow_creates_entry(hass):
+    """A discovered PC Agent is added after entering its pairing code."""
+    discovery = ZeroconfServiceInfo(
+        ip_address=IPv4Address("192.168.1.50"),
+        ip_addresses=[IPv4Address("192.168.1.50")],
+        port=8765,
+        hostname="desktop.local.",
+        type="_pcagent._tcp.local.",
+        name="Desktop._pcagent._tcp.local.",
+        properties={
+            "device_id": "device-1",
+            "name": "Desktop",
+            "ui_port": "8766",
+            "version": "0.4.1",
+        },
+    )
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_ZEROCONF},
+        data=discovery,
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "zeroconf_confirm"
+
+    with (
+        patch(
+            "custom_components.pc_agent.config_flow.PCAgentClient.get_info",
+            new=AsyncMock(return_value=INFO),
+        ),
+        patch(
+            "custom_components.pc_agent.config_flow.PCAgentClient.pair",
+            new=AsyncMock(
+                return_value={
+                    "token": "test-token",
+                    "device_id": "device-1",
+                    "name": "Desktop",
+                    "api_version": 1,
+                }
+            ),
+        ),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_CODE: "123456"}
+        )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Desktop"
+    assert result["data"][CONF_HOST] == "192.168.1.50"
+    assert result["data"][CONF_PORT] == 8765
+    assert result["data"][CONF_TOKEN] == "test-token"
+
+
+@pytest.mark.asyncio
+async def test_zeroconf_flow_skips_known_device(hass):
+    """Discovery refreshes the address of an already configured device."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_HOST: "192.168.1.10",
+            CONF_PORT: 8765,
+            CONF_TOKEN: "token",
+            "device_id": "device-1",
+        },
+        unique_id="device-1",
+        title="Desktop",
+    )
+    entry.add_to_hass(hass)
+
+    discovery = ZeroconfServiceInfo(
+        ip_address=IPv4Address("192.168.1.50"),
+        ip_addresses=[IPv4Address("192.168.1.50")],
+        port=8765,
+        hostname="desktop.local.",
+        type="_pcagent._tcp.local.",
+        name="Desktop._pcagent._tcp.local.",
+        properties={"device_id": "device-1", "name": "Desktop"},
+    )
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_ZEROCONF},
+        data=discovery,
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
 
 
 @pytest.mark.asyncio

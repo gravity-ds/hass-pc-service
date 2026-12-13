@@ -126,5 +126,8 @@ For a clean removal including the device identity and paired tokens:
 - If the start fails with "Access is denied", the command was not run elevated.
 - If Home Assistant cannot connect, check the firewall rule and that nothing
   else owns TCP 8765 (`Get-NetTCPConnection -LocalPort 8765`).
+- Discovery uses UDP 5353 (mDNS). Docker Desktop does not forward multicast
+  from the Windows host into a bridge network, so add the integration manually
+  with `host.docker.internal` in that setup.
 - A helper without a token logs `read helper token ... is the service
   installed?` — install the service first or pass `-token-file`.
