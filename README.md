@@ -128,7 +128,7 @@ printed when using `-install` from an elevated prompt.
 
 ```powershell
 # unattended install for images and scripts
-.\pc-agent-setup-0.4.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\pc-agent-setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 The service keeps answering Home Assistant before anyone logs in; helpers add

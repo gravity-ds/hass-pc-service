@@ -49,7 +49,7 @@ installer asks for elevation once and then:
 Unattended install for images and deployment scripts:
 
 ```powershell
-.\pc-agent-setup-0.4.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\pc-agent-setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 `-install` from an elevated shell does the same without the setup wrapper and
