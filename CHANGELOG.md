@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-12-13
+
+- The service now writes `agent.log`: the log writer no longer stops at the
+  invalid stdout handle inherited from the Service Control Manager.
+- `-install` is idempotent for in-place upgrades and keeps the paired tokens.
+
 ## 0.4.0 — 2026-12-13
 
 - Added a one-step Windows setup program built with Inno Setup: it stops an
