@@ -118,7 +118,7 @@ xattr -d com.apple.quarantine ./pc-agent
 
 ```powershell
 # тихая установка для образов и скриптов
-.\pc-agent-setup-0.4.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\pc-agent-setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 Служба отвечает Home Assistant ещё до входа в систему; helper добавляет окно,
