@@ -26,7 +26,12 @@ device triggers/actions. MQTT is simpler on the HA side but cannot provide a
 - Agent → HA: nothing initiated; HA polls.
 - Pairing: user opens the localhost UI, generates a 6-digit code, enters it in
   the HA config flow. The agent returns a bearer token; only its hash is stored.
-- mDNS (`_pcagent._tcp`) is planned; manual host/port works today.
+- mDNS (`_pcagent._tcp`) advertises the device id, name, API version and UI
+  port; manual host/port also works.
+- Cover art is fetched by the integration from `GET /api/v1/media/artwork`
+  (authenticated) and re-served to the frontend through an unguessable
+  per-entry token URL, because Home Assistant's frontend fetches
+  `entity_picture` without the API bearer token.
 
 ### Why polling, not push?
 
@@ -49,8 +54,20 @@ PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
   - `power_windows.go`: `GUID_CONSOLE_DISPLAY_STATE` listener for display state.
   - `activity_windows.go`: foreground window, fullscreen bounds, microphone
     consent store, default render endpoint.
+  - `audio_windows.go`: render endpoint enumeration and default output
+    switching through `IPolicyConfig::SetDefaultEndpoint` (all three roles).
+  - `media_windows.go`: SMTC metadata/transport/seek through one hidden
+    persistent PowerShell WinRT worker, so Windows builds stay `CGO_ENABLED=0`.
   - `network_windows.go`: `GetAdaptersAddresses` for type/gateway/VPN and
     `netsh wlan` for the SSID.
+  - `activity_darwin.m` + `activity_darwin.go`: Core Audio output device list,
+    default output switching, window/lock/display state.
+  - `media_darwin.go` + `media_darwin.m`: MediaRemote (via `dlopen/dlsym`) for
+    Now Playing metadata, transport commands, seek and artwork, with
+    AppleScript fallbacks for Music/Spotify.
+  - `wol_windows.go`, `wol_darwin.go`, `wol_linux.go`: primary adapter MAC,
+    subnet broadcast address and Wake-on-Magic-Packet flag. The agent never
+    sends magic packets; Home Assistant does.
 - The Windows microphone level is captured through WASAPI directly
   (`internal/microphone/monitor_windows.go`), so release builds keep
   `CGO_ENABLED=0`; macOS uses miniaudio/malgo.
@@ -63,19 +80,25 @@ PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
   S16, RMS mapped from -60..0 dBFS to 0..100%, fast attack/slow release. It is
   started only when enabled.
 - Pairing manager: 6 digits, 10 min TTL, 5 attempts, constant-time compare.
-- Config: JSON, 0600, atomic rename; device UUID and token hashes only.
+- Config: JSON, 0600, atomic rename; device UUID, token hashes and media
+  presets (name, type, content). Presets are resolved by the host; HA sends a
+  preset id/name, never a raw app URI or local path (`media_play_content`
+  accepts only http(s) URLs from HA directly). The local UI only adds presets
+  through same-site POST protection.
+- Media helper flow: helpers report `artwork_hash` in their snapshot and push
+  the bytes once per hash (`kindArtwork`, base64, capped at 512 KiB) to the
+  host's small artwork cache; the API serves them by hash.
 
 ### Planned agent work
 
 1. Tray icon and autostart per OS.
-2. mDNS/zeroconf advertisement.
-3. Volume/mute on Linux (PulseAudio/PipeWire).
-4. Media metadata/control: MPRIS, SMTC, MediaRemote.
-5. Suspend/resume events and full session coverage on Linux; suspend/resume on
+2. Volume/mute on Linux (PulseAudio/PipeWire) and MPRIS media control.
+3. Windows cover art through pure-Go WinRT (SMTC thumbnail stream).
+4. Suspend/resume events and full session coverage on Linux; suspend/resume on
    Windows and macOS.
-6. Toast notifications with actions on Linux.
-7. TLS with self-signed cert + pinning.
-8. Installers, code signing/notarization, update checks.
+5. Toast notifications with actions on Linux.
+6. TLS with self-signed cert + pinning.
+7. Installers, code signing/notarization, update checks.
 
 ## Service mode (Windows)
 
@@ -95,8 +118,11 @@ Windows agent therefore runs in two roles:
   same entities whether or not someone is logged in; session actions answer
   `no interactive session is connected` while no helper is attached.
 - Actions routed to the session: lock, display off, logout, volume/mute,
-  allowlisted apps, Steam games, RDP and notifications. Sleep, shutdown and
-  restart stay in the service.
+  audio output switching, media transport/seek/content, allowlisted apps,
+  Steam games, RDP and notifications. Sleep, shutdown and restart stay in the
+  service. Media playback and audio devices exist only inside the user
+  session, so the service answers `no interactive session is connected` while
+  no helper is attached.
 - The service is registered with `-install-service`; each user enables the
   helper with `-install-session`, which writes the per-user `Run` entry. The
   service config directory gets an explicit ACL in the installer.
@@ -119,18 +145,36 @@ troubleshooting.
 - One device: `identifiers={(DOMAIN, device_id)}`, manufacturer `PC Agent`,
   model `os · arch`, `configuration_url` to the local UI.
 - Platforms: `sensor`, `binary_sensor`, `button`, `number`, `switch`, `notify`,
-  `select`, `event`; `device_trigger` provides native triggers. `media_player`,
+  `select`, `event`, `media_player`; `device_trigger` provides native triggers.
   `update` and `device_action` are planned.
 - Capabilities from `/info` decide which entities are created; hardware changes
-  trigger an entry reload.
+  trigger an entry reload. Setup is resilient offline: capabilities, WoL
+  target and the artwork token are cached in `entry.data`, so entities are
+  created even when the PC is off, normal entities become unavailable, the
+  online sensor reports `off` and the Wake-on-LAN button stays available; the
+  entry reloads once after the first successful contact if it was built
+  offline.
+- Online sensor: a connectivity binary sensor driven by the last successful
+  state poll; a 15 s grace timer turns it off when the agent stops answering
+  and cancels on recovery.
+- Audio output select: options are the reported devices, display names are
+  disambiguated by transport/counter when needed, and the value is the stable
+  endpoint id (Windows device id / Core Audio UID).
+- Media player: metadata, duration/position (with `media_position_updated_at`
+  from the snapshot timestamp), state, source list from presets, and
+  play/pause/stop/next/previous/seek/select_source/play_media. `play_media`
+  accepts a preset name/id or an http(s) URL.
+- Wake-on-LAN: the button sends a 102-byte magic packet from the HA host via
+  UDP; options override broadcast address and port.
 - Zeroconf discovery: the manifest declares `_pcagent._tcp.local.`; the config
   flow shows the discovered device name and asks only for the pairing code.
 - The integration serves `www/pc-agent-card.js` and registers it with
   `frontend.add_extra_js_url`, so `custom:pc-agent-card` is available in the
   card picker and has a visual editor.
-- Config flow: host, port, pairing code. Reauth uses a new code. Reconfigure
-  changes the address without pairing again. Options: poll and microphone
-  intervals.
+- Config flow: host, port, pairing code. After pairing it fetches `/state` to
+  cache the WoL target. Reauth uses a new code. Reconfigure changes the
+  address without pairing again. Options: poll and microphone intervals, WoL
+  broadcast and port.
 - Diagnostics redact the token.
 
 ### Events and device triggers
@@ -156,7 +200,8 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 | active app / window title | `GetForegroundWindow` + version resources (Windows) | opt-in; exe path as app_id, FileDescription as name |
 | fullscreen | monitor bounds (Windows) | opt-in with window tracking |
 | microphone in use | consent store (Windows) | does not open the mic |
-| audio output / headphones | default render endpoint form factor (Windows) | state + transition events |
+| audio output / headphones | default render endpoint / Core Audio (Windows, macOS) | state + transition events |
+| audio output select | endpoint list (Windows, macOS) | switches default output device |
 | network type | `GetAdaptersAddresses` (Windows) | wifi/ethernet, gateway, VPN flag |
 | Wi-Fi SSID | `netsh wlan show interfaces` (Windows) | UTF-8 console output |
 | allowlisted apps | `exec` without shell | buttons/services only by app id |
@@ -164,7 +209,9 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 | RDP client | Windows App / mstsc / xfreerdp | client launch only; no server enable |
 | lock/sleep/shutdown/restart/display off | platform | buttons, dangerous actions opt-in |
 | notification | toast (Windows), `osascript` (macOS) | notify entity |
-| media_player | platform | planned; play/pause/next/prev/metadata/cover art |
+| media_player | SMTC (Windows), MediaRemote/AppleScript (macOS) | play/pause/stop/next/prev/seek, metadata, presets, artwork |
+| online (PC on/off) | last successful poll | connectivity binary sensor, 15 s grace |
+| wake on LAN | adapter MAC/broadcast (Windows, macOS) | HA sends magic packet; button works while off |
 | session/power/display events | platform | event entities + native device triggers |
 | update | GitHub releases | planned |
 
@@ -187,9 +234,10 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 - **M1 (in progress):** Windows parity for sensors/controls/events and the
   service + session helper split (done); Windows setup program; Linux parity;
   mDNS; tray; CI; HACS custom release.
-- **M2:** `media_player`, notification actions, device triggers/actions,
+- **M2 (in progress):** `media_player` + presets + cover art + audio output
+  switching + Wake on LAN (done); notification actions, device actions,
   diagnostics/repairs polish, TLS, macOS beta hardening.
-- **M3:** cover art/TTS, active app, update entity, HACS default.
+- **M3:** Windows cover art, TTS, active app, update entity, HACS default.
 
 ## Known limitations
 
@@ -204,5 +252,15 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 - Wayland active-window detection is compositor-specific; not in M0.
 - Windows: display state is event-driven — it reads "on" until the first
   power broadcast, then tracks the display exactly.
+- Windows media cover art is not available yet: PowerShell 5.1 cannot project
+  the SMTC `IRandomAccessStreamWithContentType` thumbnail stream. Metadata and
+  transport work through SMTC; artwork works on macOS. A pure-Go WinRT reader
+  is planned.
+- macOS MediaRemote is a private framework; if a future macOS blocks it, only
+  the AppleScript fallback for Music/Spotify remains and other players are not
+  controlled. Music/Spotify transport, seek and presets keep working.
+- WoL requires the PC wired to Ethernet (or WoWLAN-capable Wi-Fi), enabled in
+  BIOS/adapter settings, and Home Assistant on another host for waking after
+  shutdown; Docker Desktop on the same PC cannot send packets after it stops.
 - Temperatures/GPU/fans often require elevated helpers; deferred.
-- No control before a user logs in; a service/session helper is future work.
+- No control before a user logs in; the Windows service/helper covers this.

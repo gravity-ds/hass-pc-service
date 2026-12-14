@@ -51,7 +51,9 @@
         "title": "PC Agent options",
         "data": {
           "scan_interval": "Polling interval (seconds)",
-          "mic_scan_interval": "Microphone polling interval (seconds)"
+          "mic_scan_interval": "Microphone polling interval (seconds)",
+          "wol_broadcast": "Wake-on-LAN broadcast address (optional)",
+          "wol_port": "Wake-on-LAN port"
         }
       }
     }

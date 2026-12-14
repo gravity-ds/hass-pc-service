@@ -27,8 +27,20 @@ Assistant. Home Assistant опрашивает агент по локально�
 - **Датчики** — CPU, память, uptime, диски, сеть, батарея, presence/idle,
   громкость, уровень микрофона, активное приложение, заголовок окна, fullscreen,
   microphone-in-use, аудиовыход, наушники, тип сети (Wi-Fi/Ethernet) и SSID.
-- **Управление** — lock, sleep, выключение дисплея, громкость, mute. Shutdown,
-  restart и logout включаются отдельно.
+  Всегда доступный binary sensor **Online** показывает, включён ли ПК и отвечает
+  ли агент (с задержкой 15 с).
+- **Управление** — lock, sleep, выключение дисплея, громкость, mute, выбор
+  **аудиовыхода**, кнопка **Wake on LAN** и **media_player** с
+  play/pause/stop/next/previous/seek, метаданными трека, пресетами-источниками
+  и обложками. Shutdown, restart и logout включаются отдельно.
+- **Медиа-пресеты** — сохраняй треки, плейлисты, ссылки или локальные файлы как
+  именованные источники в UI агента (Яндекс.Музыка, Spotify, Apple Music, браузер
+  или прямая http(s)-ссылка). Home Assistant получает только имя пресета;
+  произвольные URI приложений и локальные пути из Home Assistant напрямую не
+  принимаются.
+- **Wake on LAN** — агент сообщает MAC основного адаптера, broadcast подсети и
+  флаг WoL; magic packet отправляет сам хост Home Assistant, поэтому кнопка
+  работает, пока ПК выключен.
 - **События** — lock/unlock, login/logout, app started/activated/closed,
   headphones connected/disconnected, audio output changed, display on/off.
 - **Нативные device triggers** — «Экран заблокирован», «Приложение запущено»,
@@ -52,6 +64,10 @@ Assistant. Home Assistant опрашивает агент по локально�
 | Активное приложение, заголовок, fullscreen | ✅ | ✅ | — |
 | Уровень / занятость микрофона | ✅ | ✅ | — |
 | Аудиовыход / наушники / события | ✅ | ✅ | — |
+| Переключение аудиовыхода | ✅ | ✅ | — |
+| Media player (play/pause/seek) | ✅ | ✅ | — |
+| Обложки | ✅ | ⚠️ пока нет | — |
+| WoL-информация + кнопка в HA | ✅ | ✅ | — |
 | Allowlist приложений, Steam, RDP | ✅ | ✅ | ✅ |
 | Wi-Fi / Ethernet + SSID | ✅ | ✅ | — |
 | Уведомления | ✅ | ✅ | ⚠️ `notify-send` |
@@ -176,6 +192,14 @@ Home Assistant и добавь интеграцию.
 - **Приложения** — allowlist программ. Укажи имя, команду и аргументы по
   одному в строке. После изменения перезагрузи интеграцию PC Agent в Home
   Assistant, чтобы появились/исчезли кнопки.
+- **Медиа** — именованные медиа-пресеты, которые появляются как источники в
+  media_player Home Assistant. Содержимое может быть обычной `http(s)`-ссылкой,
+  URI приложения, которое умеет открывать ОС (например `spotify:playlist:...`),
+  или `playlist:Имя` / `track:Имя` для адаптеров Music/Spotify на macOS. После
+  добавления пресетов перезагрузи интеграцию, чтобы обновился список источников.
+- **Настройки Wake-on-LAN** — в опциях интеграции задаются broadcast-адрес
+  (необязательно, по умолчанию берётся адрес от агента) и UDP-порт (по умолчанию
+  9).
 - **Удалённый стол** — необязательный RDP-хост. На macOS откроется Windows App,
   на Windows — `mstsc`, на Linux — `xfreerdp`. RDP-*сервер* агент не включает.
 - **Действия** — опасные действия, выключенные по умолчанию.
@@ -193,15 +217,34 @@ Steam-игры находятся в локальной библиотеке а�
 - датчиками: CPU, память, uptime, диск, сеть, батарея, состояние батареи,
   presence, громкость, уровень микрофона, активное приложение/заголовок,
   аудиовыход, тип сети, Wi-Fi SSID;
-- binary sensors: locked, display on, charging, fullscreen, microphone in use,
-  headphones connected;
-- кнопками: lock, sleep, display off, allowlist-приложения, RDP, Steam;
+- binary sensors: online (ПК включён/выключен, задержка 15 с), locked,
+  display on, charging, fullscreen, microphone in use, headphones connected;
+- кнопками: lock, sleep, display off, Wake on LAN, allowlist-приложения, RDP,
+  Steam;
 - number/switch: громкость, mute;
-- select: Steam-игра;
+- select: Steam-игра, аудиовыход по умолчанию;
+- media_player: состояние, title/artist/album/app, позиция/длительность, обложка
+  (macOS), play/pause/stop/next/previous/seek, список источников из пресетов,
+  `play_media` по имени пресета или http(s)-ссылке;
 - event: session, app, audio, power;
 - notify: уведомление на ПК (macOS, Windows);
 - device triggers: lock/unlock, login/logout, app started/activated/closed,
   headphones connected/disconnected, audio output changed, display on/off.
+
+### Wake on LAN и сущности при выключенном ПК
+
+Capabilities, MAC/broadcast адаптера и токен прокси обложек сохраняются в
+config entry при сопряжении. Если Home Assistant стартует, пока ПК выключен,
+интеграция всё равно создаёт те же сущности из кэша: обычные сущности становятся
+`unavailable`, датчик **Online** показывает `off`, а кнопка **Wake on LAN**
+остаётся доступной. Magic packet отправляет сам хост Home Assistant (если
+broadcast по умолчанию не доходит, задай направленный broadcast в опциях
+интеграции). Home Assistant в Docker на том же ПК не сможет разбудить этот ПК
+после выключения — для Wake on LAN нужен отдельный всегда включённый хост.
+
+Включи «Wake on Magic Packet» (и обычно «Wake on LAN» / PME) в настройках
+адаптера и BIOS/UEFI. Агент сообщает MAC, broadcast и флаг WoL в `/state`, но
+настройки адаптера не меняет.
 
 ### Discovery и карточка
 
@@ -244,11 +287,13 @@ actions:
 | `GET` | `/api/v1/health` | Liveness |
 | `GET` | `/api/v1/info` | Информация и capabilities |
 | `POST` | `/api/v1/pair` | Обмен кода на токен |
-| `GET` | `/api/v1/state` | Полный snapshot |
-| `GET` | `/api/v1/activity` | Окно, аудио, микрофон |
+| `GET` | `/api/v1/state` | Полный snapshot (WoL, медиа, аудиовыходы) |
+| `GET` | `/api/v1/activity` | Окно, аудиовыходы, медиа, микрофон |
 | `GET` | `/api/v1/microphone` | Уровень микрофона |
 | `GET` | `/api/v1/apps` | Allowlist и RDP |
 | `GET` | `/api/v1/steam/games` | Установленные Steam-игры |
+| `GET` | `/api/v1/media/presets` | Медиа-пресеты (id, name, app) |
+| `GET` | `/api/v1/media/artwork?hash=` | Обложка из кэша (пока macOS) |
 | `GET` | `/api/v1/events?since=&wait=` | Long-poll событий |
 | `POST` | `/api/v1/actions/{action}` | Выполнить действие |
 | `POST` | `/api/v1/notify` | Показать уведомление |
@@ -333,7 +378,8 @@ scripts/                     Локальная установка и helper SSI
 - [ ] Tray и автозапуск на всех платформах
 - [ ] Аналоги службы для macOS/Linux (LaunchAgent/systemd user unit)
 - [ ] Пейринг в один клик без ввода кода
-- [ ] `media_player`, TTS, обложки
+- [x] `media_player`, медиа-пресеты, переключение аудиовыхода, Wake on LAN
+- [ ] Обложки на Windows, TTS
 - [ ] Полные адаптеры Linux
 - [ ] TLS и подписанные установщики
 

@@ -40,6 +40,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /window/accessibility", s.requestAccessibility)
 	mux.HandleFunc("POST /apps/add", s.addApplication)
 	mux.HandleFunc("POST /apps/remove", s.removeApplication)
+	mux.HandleFunc("POST /media/add", s.addMediaPreset)
+	mux.HandleFunc("POST /media/remove", s.removeMediaPreset)
 	mux.HandleFunc("POST /rdp", s.saveRDP)
 	mux.HandleFunc("POST /language", s.saveLanguage)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +151,13 @@ type applicationView struct {
 	Icon    string
 }
 
+type mediaPresetView struct {
+	ID      string
+	Name    string
+	App     string
+	Content string
+}
+
 var actionDefinitions = []struct {
 	Key      string
 	LabelKey string
@@ -175,6 +184,7 @@ type pageData struct {
 	Clients        []clientView
 	Actions        []actionView
 	Applications   []applicationView
+	MediaPresets   []mediaPresetView
 	RDPHost        string
 	State          state.State
 	Uptime         string
@@ -223,6 +233,15 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 			Icon:    app.Icon,
 		})
 	}
+	mediaPresets := make([]mediaPresetView, 0, len(cfg.MediaPresets))
+	for _, preset := range cfg.MediaPresets {
+		mediaPresets = append(mediaPresets, mediaPresetView{
+			ID:      preset.ID,
+			Name:    preset.Name,
+			App:     preset.App,
+			Content: preset.Content,
+		})
+	}
 
 	microphoneRunning, microphoneErr := s.collector.MicrophoneStatus()
 	if queryErr := r.URL.Query().Get("mic_error"); queryErr != "" {
@@ -255,6 +274,7 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		Clients:       clients,
 		Actions:       actions,
 		Applications:  applications,
+		MediaPresets:  mediaPresets,
 		RDPHost:       cfg.RDPHost,
 		State:         snapshot,
 		Uptime:        formatUptime(snapshot.UptimeSeconds, lang),
@@ -326,6 +346,38 @@ func (s *Server) removeApplication(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.Redirect(w, r, "/#applications", http.StatusSeeOther)
+}
+
+func (s *Server) addMediaPreset(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if _, err := s.store.AddMediaPreset(
+		r.FormValue("name"),
+		r.FormValue("app"),
+		r.FormValue("content"),
+	); err != nil {
+		s.logger.Error("add media preset", "error", err)
+		http.Error(w, "could not add media preset: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, "/#media", http.StatusSeeOther)
+}
+
+func (s *Server) removeMediaPreset(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if id := r.FormValue("id"); id != "" {
+		if err := s.store.RemoveMediaPreset(id); err != nil {
+			s.logger.Error("remove media preset", "error", err)
+			http.Error(w, "could not remove media preset", http.StatusInternalServerError)
+			return
+		}
+	}
+	http.Redirect(w, r, "/#media", http.StatusSeeOther)
 }
 
 func (s *Server) saveRDP(w http.ResponseWriter, r *http.Request) {

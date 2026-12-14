@@ -165,6 +165,10 @@ async def test_setup_entry_creates_entities(hass):
                 }
             ),
         ),
+        patch(
+            "custom_components.pc_agent.PCAgentClient.get_media_presets",
+            new=AsyncMock(return_value={"presets": []}),
+        ),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -224,6 +228,9 @@ async def test_setup_entry_creates_entities(hass):
     steam = hass.states.get("select.desktop_steam_game")
     assert steam is not None
     assert steam.attributes["options"] == ["Counter-Strike 2"]
+    online = hass.states.get("binary_sensor.desktop_online")
+    assert online is not None
+    assert online.state == "on"
 
     async_dispatcher_send(
         hass,
@@ -281,6 +288,10 @@ async def test_device_triggers(hass):
         patch(
             "custom_components.pc_agent.PCAgentClient.get_steam_games",
             new=AsyncMock(return_value={"games": []}),
+        ),
+        patch(
+            "custom_components.pc_agent.PCAgentClient.get_media_presets",
+            new=AsyncMock(return_value={"presets": []}),
         ),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)

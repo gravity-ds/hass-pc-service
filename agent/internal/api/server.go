@@ -55,6 +55,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/pair", s.pair)
 	mux.HandleFunc("GET /api/v1/state", s.auth(s.state))
 	mux.HandleFunc("GET /api/v1/activity", s.auth(s.activity))
+	mux.HandleFunc("GET /api/v1/media/artwork", s.auth(s.mediaArtwork))
+	mux.HandleFunc("GET /api/v1/media/presets", s.auth(s.mediaPresets))
 	mux.HandleFunc("GET /api/v1/microphone", s.auth(s.microphone))
 	mux.HandleFunc("GET /api/v1/apps", s.auth(s.apps))
 	mux.HandleFunc("GET /api/v1/steam/games", s.auth(s.steamGames))
@@ -137,9 +139,6 @@ func (s *Server) capabilities() Capabilities {
 	if hosted || snapshot.DisplayOn != nil {
 		sensors = append(sensors, "display")
 	}
-	if snapshot.Media != nil {
-		sensors = append(sensors, "media")
-	}
 	if s.collector.MicrophoneSupported() {
 		sensors = append(sensors, "microphone")
 	}
@@ -154,6 +153,12 @@ func (s *Server) capabilities() Capabilities {
 	}
 	if platform.NetworkInfoSupported() {
 		sensors = append(sensors, "network_type", "wifi_ssid")
+	}
+	if platform.MediaSupported() {
+		sensors = append(sensors, "media")
+	}
+	if platform.WakeOnLANSupported() {
+		sensors = append(sensors, "wake_on_lan")
 	}
 
 	actions := make([]string, 0, len(platform.Actions()))
@@ -170,7 +175,7 @@ func (s *Server) capabilities() Capabilities {
 	if hosted || snapshot.Presence != nil {
 		features = append(features, "presence")
 	}
-	if snapshot.Media != nil {
+	if platform.MediaSupported() || snapshot.Media != nil {
 		features = append(features, "media")
 	}
 	if s.collector.MicrophoneSupported() {

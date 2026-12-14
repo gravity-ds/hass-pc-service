@@ -4,24 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+import secrets
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from homeassistant.components.http import StaticPathConfig
+from aiohttp import web
+from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed  # noqa: F401
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .api import (
-    PCAgentAPIError,
     PCAgentAuthError,
     PCAgentClient,
-    PCAgentConnectionError,
     PCAgentError,
 )
 from .const import (
@@ -44,11 +45,23 @@ from .coordinator import (
     PCAgentCoordinator,
     PCAgentMicrophoneCoordinator,
 )
+from .helpers import stored_info, stored_wol
 
 _LOGGER = logging.getLogger(__name__)
 
 CARD_PATH = Path(__file__).parent / "www"
 CARD_REGISTERED = f"{DOMAIN}_card_registered"
+ARTWORK_VIEW_REGISTERED = f"{DOMAIN}_artwork_view_registered"
+
+ACTIVITY_SENSORS = {
+    "active_app",
+    "active_window_title",
+    "fullscreen",
+    "microphone_in_use",
+    "audio_output",
+    "headphones",
+    "media",
+}
 
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
@@ -59,6 +72,7 @@ PLATFORMS: list[Platform] = [
     Platform.NOTIFY,
     Platform.EVENT,
     Platform.SELECT,
+    Platform.MEDIA_PLAYER,
 ]
 
 
@@ -95,14 +109,19 @@ class PCAgentRuntimeData:
     steam: SteamSelection
     info: dict[str, Any]
     device_info: DeviceInfo
+    media_presets: list[dict[str, Any]] = field(default_factory=list)
+    artwork_token: str = ""
+    artwork_cache: dict[str, tuple[bytes, str]] = field(default_factory=dict)
+    last_ok: float = 0.0
 
 
 PCAgentConfigEntry = ConfigEntry
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-    """Register the bundled Lovelace card when the integration is loaded."""
+    """Register the bundled Lovelace card and the artwork proxy."""
     await _async_register_card(hass)
+    _async_register_artwork_view(hass)
     return True
 
 
@@ -128,9 +147,66 @@ async def _async_register_card(hass: HomeAssistant) -> None:
         _LOGGER.debug("Could not register the PC Agent card module: %s", err)
 
 
+def _async_register_artwork_view(hass: HomeAssistant) -> None:
+    if hass.data.get(ARTWORK_VIEW_REGISTERED):
+        return
+    hass.data[ARTWORK_VIEW_REGISTERED] = True
+    hass.http.register_view(PCAgentArtworkView(hass))
+
+
+class PCAgentArtworkView(HomeAssistantView):
+    """Proxy cover art from the agent using an unguessable per-entry token."""
+
+    url = "/api/pc_agent/artwork/{entry_id}/{token}/{hash}"
+    name = "api:pc_agent:artwork"
+    requires_auth = False
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+
+    async def get(
+        self, request: web.Request, entry_id: str, token: str, hash: str
+    ) -> web.StreamResponse:
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != DOMAIN:
+            return web.Response(status=404)
+        runtime = getattr(entry, "runtime_data", None)
+        if (
+            runtime is None
+            or not getattr(runtime, "artwork_token", "")
+            or not secrets.compare_digest(runtime.artwork_token, token)
+        ):
+            return web.Response(status=404)
+
+        cached = runtime.artwork_cache.get(hash)
+        if cached is None:
+            try:
+                data, mime = await runtime.client.get_artwork(hash)
+            except PCAgentError:
+                return web.Response(status=404)
+            if not data or len(data) > 4 * 1024 * 1024:
+                return web.Response(status=404)
+            cached = (data, mime or "image/jpeg")
+            runtime.artwork_cache = {hash: cached}
+        data, mime = cached
+        return web.Response(
+            body=data,
+            content_type=mime or "image/jpeg",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: PCAgentConfigEntry) -> bool:
-    """Set up PC Agent from a config entry."""
+    """Set up PC Agent from a config entry.
+
+    The setup is resilient: if the PC is powered off or unreachable, entities
+    are still created from the capabilities cached in the entry, normal
+    entities become unavailable, the online sensor reports off and the
+    Wake-on-LAN button stays available.
+    """
     await _async_register_card(hass)
+    _async_register_artwork_view(hass)
+
     host = entry.data[CONF_HOST]
     port = entry.data[CONF_PORT]
     client = PCAgentClient(
@@ -140,33 +216,39 @@ async def async_setup_entry(hass: HomeAssistant, entry: PCAgentConfigEntry) -> b
         entry.data.get(CONF_TOKEN),
     )
 
+    stored = entry.data.get("info") if isinstance(entry.data.get("info"), dict) else {}
+    live_info: dict[str, Any] | None = None
     try:
-        info = await client.get_info()
-        client.assert_compatible(info)
-    except PCAgentConnectionError as err:
-        raise ConfigEntryNotReady(f"Could not reach PC Agent at {host}:{port}") from err
-    except PCAgentAPIError as err:
-        raise ConfigEntryNotReady(str(err)) from err
+        live_info = await client.get_info()
+        client.assert_compatible(live_info)
+    except PCAgentError as err:
+        _LOGGER.warning("PC Agent %s is not reachable right now: %s", entry.title, err)
+    info: dict[str, Any] = live_info if isinstance(live_info, dict) else stored
 
     device_id = entry.unique_id or entry.data.get(CONF_DEVICE_ID) or entry.entry_id
-    device_info = DeviceInfo(
-        identifiers={(DOMAIN, device_id)},
-        name=info.get("name") or entry.title,
-        manufacturer="PC Agent",
-        model=_model(info),
-        sw_version=info.get("agent_version"),
-    )
+    device_kwargs: dict[str, Any] = {
+        "identifiers": {(DOMAIN, device_id)},
+        "name": info.get("name") or entry.title,
+        "manufacturer": "PC Agent",
+    }
+    model = _model(info)
+    if model != "PC":
+        device_kwargs["model"] = model
+    if info.get("agent_version"):
+        device_kwargs["sw_version"] = info["agent_version"]
+    device_info = DeviceInfo(**device_kwargs)
 
+    sensors = set((info.get("capabilities") or {}).get("sensors", []))
     coordinator = PCAgentCoordinator(
         hass,
         client,
         entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
         entry,
     )
-    await coordinator.async_config_entry_first_refresh()
+    await coordinator.async_refresh()
 
     mic_coordinator: PCAgentMicrophoneCoordinator | None = None
-    if "microphone" in set(info.get("capabilities", {}).get("sensors", [])):
+    if "microphone" in sensors:
         mic_coordinator = PCAgentMicrophoneCoordinator(
             hass,
             client,
@@ -177,16 +259,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PCAgentConfigEntry) -> b
         )
         await mic_coordinator.async_refresh()
 
-    sensors = set(info.get("capabilities", {}).get("sensors", []))
     activity_coordinator: PCAgentActivityCoordinator | None = None
-    if sensors & {
-        "active_app",
-        "active_window_title",
-        "fullscreen",
-        "microphone_in_use",
-        "audio_output",
-        "headphones",
-    }:
+    if sensors & ACTIVITY_SENSORS:
         activity_coordinator = PCAgentActivityCoordinator(
             hass,
             client,
@@ -195,23 +269,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: PCAgentConfigEntry) -> b
         )
         await activity_coordinator.async_refresh()
 
+    online = live_info is not None and coordinator.last_update_success
     apps: list[dict[str, Any]] = []
     rdp_configured = False
-    try:
-        apps_payload = await client.get_apps()
-        apps = list(apps_payload.get("apps") or [])
-        rdp_configured = bool(apps_payload.get("rdp_configured"))
-    except PCAgentError as err:
-        _LOGGER.debug("Could not load allowlisted apps: %s", err)
-
     steam_games: list[dict[str, Any]] = []
-    try:
-        steam_payload = await client.get_steam_games()
-        steam_games = list(steam_payload.get("games") or [])
-    except PCAgentError as err:
-        _LOGGER.debug("Could not load Steam games: %s", err)
+    media_presets: list[dict[str, Any]] = []
+    if online:
+        try:
+            apps_payload = await client.get_apps()
+            apps = list(apps_payload.get("apps") or [])
+            rdp_configured = bool(apps_payload.get("rdp_configured"))
+        except PCAgentError as err:
+            _LOGGER.debug("Could not load allowlisted apps: %s", err)
+        try:
+            steam_payload = await client.get_steam_games()
+            steam_games = list(steam_payload.get("games") or [])
+        except PCAgentError as err:
+            _LOGGER.debug("Could not load Steam games: %s", err)
+        try:
+            presets_payload = await client.get_media_presets()
+            media_presets = list(presets_payload.get("presets") or [])
+        except PCAgentError as err:
+            _LOGGER.debug("Could not load media presets: %s", err)
 
-    entry.runtime_data = PCAgentRuntimeData(
+    runtime = PCAgentRuntimeData(
         client=client,
         coordinator=coordinator,
         mic_coordinator=mic_coordinator,
@@ -221,7 +302,47 @@ async def async_setup_entry(hass: HomeAssistant, entry: PCAgentConfigEntry) -> b
         steam=SteamSelection(steam_games),
         info=info,
         device_info=device_info,
+        media_presets=media_presets,
+        last_ok=time.monotonic() if coordinator.last_update_success else 0.0,
     )
+    entry.runtime_data = runtime
+
+    # Persist what future offline startups need: capabilities, the WoL target
+    # and the artwork proxy token. Once stored, subsequent startups see no
+    # difference and no extra reload happens.
+    new_data = dict(entry.data)
+    changed = False
+    if live_info is not None:
+        live_snapshot = stored_info(live_info)
+        if live_snapshot and new_data.get("info") != live_snapshot:
+            new_data["info"] = live_snapshot
+            changed = True
+    if not new_data.get("artwork_token"):
+        new_data["artwork_token"] = secrets.token_urlsafe(16)
+        changed = True
+    runtime.artwork_token = str(new_data["artwork_token"])
+    if coordinator.last_update_success:
+        wol_payload = stored_wol((coordinator.data or {}).get("wake_on_lan"))
+        if wol_payload and new_data.get("wol") != wol_payload:
+            new_data["wol"] = wol_payload
+            changed = True
+    if changed:
+        hass.config_entries.async_update_entry(entry, data=new_data)
+
+    offline_setup = not coordinator.last_update_success
+    connection_state = {"reloaded": False}
+
+    def _track_connection() -> None:
+        ok = coordinator.last_update_success
+        if ok:
+            runtime.last_ok = time.monotonic()
+            if offline_setup and not connection_state["reloaded"]:
+                connection_state["reloaded"] = True
+                hass.async_create_task(
+                    hass.config_entries.async_reload(entry.entry_id)
+                )
+
+    entry.async_on_unload(coordinator.async_add_listener(_track_connection))
 
     entry.async_create_background_task(
         hass,

@@ -117,7 +117,7 @@ class PCAgentCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self, action: str, params: dict[str, Any] | None = None
     ) -> None:
         """Run an action and refresh entity state."""
-        await self.client.post_action(action, params)
+        await self.client.post_action(action, params or {})
         await self.async_request_refresh()
 
     async def async_notify(self, title: str, message: str) -> None:

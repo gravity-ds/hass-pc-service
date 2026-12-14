@@ -258,3 +258,166 @@ void pc_request_accessibility(void) {
 	NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
 	AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
 }
+
+static int pc_audio_device_is_output(AudioDeviceID device) {
+	AudioObjectPropertyAddress address = {
+		kAudioDevicePropertyStreams,
+		kAudioDevicePropertyScopeOutput,
+		kAudioObjectPropertyElementMain
+	};
+	UInt32 size = 0;
+	if (AudioObjectGetPropertyDataSize(device, &address, 0, NULL, &size) != noErr) {
+		return 0;
+	}
+	return size > 0 ? 1 : 0;
+}
+
+static AudioDeviceID pc_default_output_device(void) {
+	AudioDeviceID device = kAudioObjectUnknown;
+	UInt32 size = sizeof(device);
+	AudioObjectPropertyAddress address = {
+		kAudioHardwarePropertyDefaultOutputDevice,
+		kAudioObjectPropertyScopeGlobal,
+		kAudioObjectPropertyElementMain
+	};
+	if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, &device) != noErr) {
+		return kAudioObjectUnknown;
+	}
+	return device;
+}
+
+// Returns one line per output device: uid\tname\ttransport\theadphones\tdefault
+char *pc_audio_devices_list(void) {
+	AudioObjectPropertyAddress list_address = {
+		kAudioHardwarePropertyDevices,
+		kAudioObjectPropertyScopeGlobal,
+		kAudioObjectPropertyElementMain
+	};
+	UInt32 size = 0;
+	if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &list_address, 0, NULL, &size) != noErr || size == 0) {
+		return NULL;
+	}
+	UInt32 count = size / sizeof(AudioDeviceID);
+	AudioDeviceID *devices = (AudioDeviceID *)malloc(size);
+	if (devices == NULL) {
+		return NULL;
+	}
+	if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &list_address, 0, NULL, &size, devices) != noErr) {
+		free(devices);
+		return NULL;
+	}
+	AudioDeviceID default_device = pc_default_output_device();
+	NSMutableString *out = [NSMutableString string];
+	for (UInt32 index = 0; index < count; index++) {
+		AudioDeviceID device = devices[index];
+		if (!pc_audio_device_is_output(device)) {
+			continue;
+		}
+		CFStringRef uid = NULL;
+		UInt32 uid_size = sizeof(uid);
+		AudioObjectPropertyAddress uid_address = {
+			kAudioDevicePropertyDeviceUID,
+			kAudioObjectPropertyScopeGlobal,
+			kAudioObjectPropertyElementMain
+		};
+		if (AudioObjectGetPropertyData(device, &uid_address, 0, NULL, &uid_size, &uid) != noErr || uid == NULL) {
+			continue;
+		}
+		CFStringRef name = NULL;
+		UInt32 name_size = sizeof(name);
+		AudioObjectPropertyAddress name_address = {
+			kAudioDevicePropertyDeviceNameCFString,
+			kAudioObjectPropertyScopeGlobal,
+			kAudioObjectPropertyElementMain
+		};
+		if (AudioObjectGetPropertyData(device, &name_address, 0, NULL, &name_size, &name) != noErr || name == NULL) {
+			CFRelease(uid);
+			continue;
+		}
+		UInt32 transport_type = 0;
+		UInt32 transport_size = sizeof(transport_type);
+		AudioObjectPropertyAddress transport_address = {
+			kAudioDevicePropertyTransportType,
+			kAudioObjectPropertyScopeGlobal,
+			kAudioObjectPropertyElementMain
+		};
+		AudioObjectGetPropertyData(device, &transport_address, 0, NULL, &transport_size, &transport_type);
+
+		int headphones = (transport_type == kAudioDeviceTransportTypeBluetooth || transport_type == kAudioDeviceTransportTypeBluetoothLE) ? 1 : 0;
+		NSString *lower = [[(__bridge NSString *)name lowercaseString] copy];
+		for (NSString *needle in @[@"headphone", @"headset", @"airpods", @"earpods", @"beats", @"buds"]) {
+			if ([lower containsString:needle]) {
+				headphones = 1;
+				break;
+			}
+		}
+		[out appendFormat:@"%s\t%s\t%s\t%d\t%d\n",
+			[(__bridge NSString *)uid UTF8String],
+			[(__bridge NSString *)name UTF8String],
+			pc_transport_name(transport_type),
+			headphones,
+			device == default_device ? 1 : 0];
+		CFRelease(uid);
+		CFRelease(name);
+	}
+	free(devices);
+	return strdup([out UTF8String]);
+}
+
+int pc_set_audio_output(const char *uid) {
+	if (uid == NULL) {
+		return 0;
+	}
+	AudioObjectPropertyAddress list_address = {
+		kAudioHardwarePropertyDevices,
+		kAudioObjectPropertyScopeGlobal,
+		kAudioObjectPropertyElementMain
+	};
+	UInt32 size = 0;
+	if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &list_address, 0, NULL, &size) != noErr || size == 0) {
+		return 0;
+	}
+	UInt32 count = size / sizeof(AudioDeviceID);
+	AudioDeviceID *devices = (AudioDeviceID *)malloc(size);
+	if (devices == NULL) {
+		return 0;
+	}
+	if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &list_address, 0, NULL, &size, devices) != noErr) {
+		free(devices);
+		return 0;
+	}
+	NSString *target = [NSString stringWithUTF8String:uid];
+	int result = 0;
+	for (UInt32 index = 0; index < count; index++) {
+		AudioDeviceID device = devices[index];
+		if (!pc_audio_device_is_output(device)) {
+			continue;
+		}
+		CFStringRef device_uid = NULL;
+		UInt32 uid_size = sizeof(device_uid);
+		AudioObjectPropertyAddress uid_address = {
+			kAudioDevicePropertyDeviceUID,
+			kAudioObjectPropertyScopeGlobal,
+			kAudioObjectPropertyElementMain
+		};
+		if (AudioObjectGetPropertyData(device, &uid_address, 0, NULL, &uid_size, &device_uid) != noErr || device_uid == NULL) {
+			continue;
+		}
+		BOOL matches = [[(__bridge NSString *)device_uid copy] isEqualToString:target];
+		CFRelease(device_uid);
+		if (!matches) {
+			continue;
+		}
+		AudioObjectPropertyAddress default_address = {
+			kAudioHardwarePropertyDefaultOutputDevice,
+			kAudioObjectPropertyScopeGlobal,
+			kAudioObjectPropertyElementMain
+		};
+		if (AudioObjectSetPropertyData(kAudioObjectSystemObject, &default_address, 0, NULL, sizeof(device), &device) == noErr) {
+			result = 1;
+		}
+		break;
+	}
+	free(devices);
+	return result;
+}

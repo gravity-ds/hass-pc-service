@@ -39,9 +39,19 @@ UI. There is no MQTT broker and no cloud dependency.
 - **Sensors** — CPU, memory, uptime, disks, network throughput, battery,
   presence/idle, volume, microphone level, active app, active window title,
   fullscreen, microphone-in-use, audio output, headphones, network type
-  (Wi-Fi/Ethernet) and Wi-Fi SSID.
-- **Controls** — lock, sleep, display off, volume and mute. Shutdown, restart
-  and logout are opt-in.
+  (Wi-Fi/Ethernet) and Wi-Fi SSID. An always-available **Online** connectivity
+  binary sensor shows whether the PC is powered on and reachable (15 s grace).
+- **Controls** — lock, sleep, display off, volume, mute, default **audio output**
+  selection, a **Wake on LAN** button, and a **media player** with
+  play/pause/stop/next/previous/seek, track metadata, source presets and cover
+  art. Shutdown, restart and logout are opt-in.
+- **Media presets** — save tracks, playlists, URLs or local files as named
+  sources in the agent UI (Yandex Music, Spotify, Apple Music, browser or
+  direct http(s) URL). Home Assistant only receives the preset name; arbitrary
+  app URIs and local paths are never accepted from Home Assistant directly.
+- **Wake on LAN** — the agent reports the primary adapter MAC, subnet broadcast
+  and WoL setting; Home Assistant sends the magic packet from its own host, so
+  the button works while the PC is off.
 - **Events** — lock/unlock, login/logout, app started/activated/closed,
   headphones connected/disconnected, audio output changed, display on/off.
 - **Native device triggers** — use events such as “Screen locked”,
@@ -59,6 +69,10 @@ UI. There is no MQTT broker and no cloud dependency.
 | Active app, title, fullscreen | ✅ | ✅ | — |
 | Microphone level / in-use | ✅ | ✅ | — |
 | Audio output / headphones / events | ✅ | ✅ | — |
+| Audio output switching | ✅ | ✅ | — |
+| Media player (play/pause/seek) | ✅ | ✅ | — |
+| Album art | ✅ | ⚠️ not yet | — |
+| Wake on LAN info + HA button | ✅ | ✅ | — |
 | Allowlisted apps, Steam, RDP | ✅ | ✅ | ✅ |
 | Wi-Fi / Ethernet + SSID | ✅ | ✅ | — |
 | Notifications | ✅ | ✅ | ⚠️ `notify-send` |
@@ -189,6 +203,14 @@ The local settings UI has these sections:
 - **Applications** — allowlisted programs. Add a name, command and one argument
   per line. After adding or removing an entry, reload the PC Agent integration
   in Home Assistant so buttons appear/disappear.
+- **Media** — named media presets shown as sources in the Home Assistant media
+  player. Content can be a plain `http(s)` URL, an app URI handled by the OS
+  (for example `spotify:playlist:...`), or `playlist:Name` / `track:Name` for
+  the macOS Music/Spotify adapters. Reload the integration after adding presets
+  to refresh the source list.
+- **Wake-on-LAN options** — the integration options hold the Wake-on-LAN
+  broadcast address (optional, defaults to the address reported by the agent)
+  and UDP port (default 9).
 - **Remote Desktop** — optional RDP host. The button opens Windows App on
   macOS, `mstsc` on Windows and `xfreerdp` on Linux. The RDP *server* is not
   enabled by the agent.
@@ -207,15 +229,35 @@ The integration creates a single device with:
 - sensors: CPU, memory, uptime, disk, network rates, battery, battery state,
   presence, volume, microphone level, active app/title, audio output, network
   type, Wi-Fi SSID;
-- binary sensors: locked, display on, charging, fullscreen, microphone in use,
-  headphones connected;
-- buttons: lock, sleep, display off, allowlisted apps, RDP, Steam launch;
+- binary sensors: online (PC on/off, debounced 15 s), locked, display on,
+  charging, fullscreen, microphone in use, headphones connected;
+- buttons: lock, sleep, display off, Wake on LAN, allowlisted apps, RDP, Steam
+  launch;
 - number/switch: volume, mute;
-- select: Steam game;
+- select: Steam game, default audio output;
+- media player: state, title/artist/album/app, position/duration, cover art
+  (macOS), play/pause/stop/next/previous/seek, source list from presets,
+  `play_media` for preset names or http(s) URLs;
 - event entities: session, app, audio, power;
 - notify: desktop toast (macOS, Windows);
 - device triggers: lock/unlock, login/logout, app started/activated/closed,
   headphones connected/disconnected, audio output changed, display on/off.
+
+### Wake on LAN and offline entities
+
+Capabilities, the adapter MAC/broadcast and the artwork proxy token are stored
+in the configuration entry during pairing. When Home Assistant starts while the
+PC is off, the integration still creates the same entities from that cache:
+normal entities become unavailable, the **Online** sensor reports `off`, and
+the **Wake on LAN** button stays available. The magic packet is sent by the
+Home Assistant host itself (set a directed broadcast address in the integration
+options if the default does not reach the PC). Home Assistant running in Docker
+on the same PC cannot wake that PC after shutdown — run HA on another always-on
+host for Wake on LAN to work.
+
+Enable "Wake on Magic Packet" (and usually "Wake on LAN" / PME) in the adapter
+settings and BIOS/UEFI. The agent reports the adapter MAC, broadcast address
+and WoL flag in `/state`; it does not change adapter settings.
 
 ### Discovery and dashboard card
 
@@ -258,11 +300,13 @@ All state/action endpoints require `Authorization: Bearer <token>`.
 | `GET` | `/api/v1/health` | Liveness |
 | `GET` | `/api/v1/info` | Device info and capabilities |
 | `POST` | `/api/v1/pair` | Exchange a pairing code for a token |
-| `GET` | `/api/v1/state` | Latest full snapshot |
-| `GET` | `/api/v1/activity` | Active window, audio and microphone activity |
+| `GET` | `/api/v1/state` | Latest full snapshot (WoL info, media, audio outputs) |
+| `GET` | `/api/v1/activity` | Active window, audio outputs, media and microphone activity |
 | `GET` | `/api/v1/microphone` | Live microphone level |
 | `GET` | `/api/v1/apps` | Allowlisted apps and RDP configuration |
 | `GET` | `/api/v1/steam/games` | Installed Steam games |
+| `GET` | `/api/v1/media/presets` | Configured media presets (id, name, app) |
+| `GET` | `/api/v1/media/artwork?hash=` | Cached cover art bytes (macOS today) |
 | `GET` | `/api/v1/events?since=&wait=` | Long-poll events |
 | `POST` | `/api/v1/actions/{action}` | Run an action |
 | `POST` | `/api/v1/notify` | Show a notification |
@@ -349,7 +393,8 @@ scripts/                     Local install and helper build scripts
 - [ ] Tray icon and autostart on all platforms
 - [ ] macOS/Linux service equivalents (LaunchAgent/systemd user unit)
 - [ ] One-click pairing without entering the code
-- [ ] `media_player`, TTS, cover art
+- [x] `media_player`, media presets, audio output switching, Wake on LAN
+- [ ] Windows cover art, TTS
 - [ ] Full Linux activity adapters
 - [ ] TLS and signed installers
 

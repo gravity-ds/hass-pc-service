@@ -36,6 +36,15 @@ type TokenRecord struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// MediaPreset is a named media target (track, playlist, URL or local file)
+// that Home Assistant may start. Content is only executed locally.
+type MediaPreset struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	App     string `json:"app,omitempty"`
+	Content string `json:"content"`
+}
+
 // Config is the on-disk configuration.
 type Config struct {
 	DeviceID    string                 `json:"device_id"`
@@ -59,6 +68,8 @@ type Config struct {
 
 	// Applications are the only programs HA may launch by id.
 	Applications []Application `json:"applications,omitempty"`
+	// MediaPresets are the only non-URL media targets HA may start.
+	MediaPresets []MediaPreset `json:"media_presets,omitempty"`
 	// RDPHost is an optional host for the RDP client launcher.
 	RDPHost string `json:"rdp_host,omitempty"`
 
@@ -239,6 +250,7 @@ func clone(cfg Config) Config {
 	for index := range out.Applications {
 		out.Applications[index].Args = append([]string(nil), cfg.Applications[index].Args...)
 	}
+	out.MediaPresets = append([]MediaPreset(nil), cfg.MediaPresets...)
 	return out
 }
 
@@ -285,7 +297,10 @@ func (s *Store) Authenticate(token string) (string, bool) {
 // ActionAllowed reports whether an action may be executed.
 func (s *Store) ActionAllowed(action string) bool {
 	switch action {
-	case "set_volume", "set_mute", "launch_app", "launch_steam_game", "launch_rdp":
+	case "set_volume", "set_mute", "set_audio_output",
+		"media_play", "media_pause", "media_stop", "media_next", "media_previous",
+		"media_seek", "media_play_preset", "media_play_content",
+		"launch_app", "launch_steam_game", "launch_rdp":
 		return true
 	}
 	s.mu.RLock()
@@ -355,6 +370,78 @@ func (s *Store) Application(id string) (Application, bool) {
 		}
 	}
 	return Application{}, false
+}
+
+// MediaPresets returns a copy of the configured media presets.
+func (s *Store) MediaPresets() []MediaPreset {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]MediaPreset(nil), s.cfg.MediaPresets...)
+}
+
+// AddMediaPreset appends a named media target.
+func (s *Store) AddMediaPreset(name, app, content string) (MediaPreset, error) {
+	name = strings.TrimSpace(name)
+	content = strings.TrimSpace(content)
+	if name == "" {
+		return MediaPreset{}, errors.New("media preset name is required")
+	}
+	if content == "" {
+		return MediaPreset{}, errors.New("media preset content is required")
+	}
+	app = strings.ToLower(strings.TrimSpace(app))
+	switch app {
+	case "", "auto", "url", "spotify", "music", "yandex":
+	default:
+		return MediaPreset{}, fmt.Errorf("unsupported media preset app %q", app)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	base := slug(name)
+	if base == "" {
+		base = "preset"
+	}
+	ids := map[string]bool{}
+	for _, preset := range s.cfg.MediaPresets {
+		ids[preset.ID] = true
+	}
+	id := base
+	for index := 2; ids[id]; index++ {
+		id = fmt.Sprintf("%s_%d", base, index)
+	}
+	preset := MediaPreset{ID: id, Name: name, App: app, Content: content}
+	s.cfg.MediaPresets = append(s.cfg.MediaPresets, preset)
+	return preset, s.saveLocked()
+}
+
+// RemoveMediaPreset removes a media preset by id.
+func (s *Store) RemoveMediaPreset(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	filtered := s.cfg.MediaPresets[:0]
+	for _, preset := range s.cfg.MediaPresets {
+		if preset.ID != id {
+			filtered = append(filtered, preset)
+		}
+	}
+	s.cfg.MediaPresets = filtered
+	return s.saveLocked()
+}
+
+// MediaPreset finds a preset by id or by display name.
+func (s *Store) MediaPreset(key string) (MediaPreset, bool) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return MediaPreset{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, preset := range s.cfg.MediaPresets {
+		if strings.EqualFold(preset.ID, key) || strings.EqualFold(preset.Name, key) {
+			return preset, true
+		}
+	}
+	return MediaPreset{}, false
 }
 
 // SetRDPHost persists the optional RDP host.

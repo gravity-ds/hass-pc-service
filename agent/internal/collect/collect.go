@@ -28,6 +28,7 @@ import (
 const (
 	presenceIdleSeconds = 300
 	slowSampleInterval  = 30 * time.Second
+	audioSampleInterval = 10 * time.Second
 )
 
 // Collector periodically refreshes a state snapshot.
@@ -55,6 +56,12 @@ type Collector struct {
 	windowTitle  atomic.Bool
 	bundleMu     sync.Mutex
 	bundleIDs    map[string]string
+
+	audioOutputs []state.AudioOutput
+	audioAt      time.Time
+	wol          *state.WakeOnLAN
+	wolAt        time.Time
+	forceAudio   atomic.Bool
 }
 
 func New(
@@ -199,10 +206,12 @@ func (c *Collector) Refresh() {
 	}
 }
 
-// RefreshSlow forces the expensive platform probes (battery, volume) on the
-// next refresh. Used after a volume/mute command.
+// RefreshSlow forces the expensive platform probes (battery, volume, audio
+// outputs) on the next refresh. Used after volume, mute and audio output
+// commands.
 func (c *Collector) RefreshSlow() {
 	c.forceSlow.Store(true)
+	c.forceAudio.Store(true)
 	c.Refresh()
 }
 
@@ -294,6 +303,60 @@ func (c *Collector) sample() state.State {
 	out.Battery = c.battery
 	out.Volume = c.volume
 
+	if c.wolAt.IsZero() || now.Sub(c.wolAt) >= slowSampleInterval {
+		if info, ok := platform.WakeOnLANInfo(); ok {
+			c.wol = info
+		} else {
+			c.wol = nil
+		}
+		c.wolAt = now
+	}
+	out.WakeOnLAN = c.wol
+
+	if c.localSession {
+		if c.forceAudio.Swap(false) || c.audioAt.IsZero() || now.Sub(c.audioAt) >= audioSampleInterval {
+			outputs := make([]state.AudioOutput, 0, 4)
+			if list, ok := platform.AudioOutputs(); ok {
+				for _, device := range list {
+					outputs = append(outputs, state.AudioOutput{
+						ID:         device.ID,
+						Name:       device.Name,
+						Transport:  device.Transport,
+						Headphones: device.Headphones,
+						Default:    device.Default,
+					})
+				}
+			} else if device, ok := platform.AudioOutput(); ok {
+				outputs = append(outputs, state.AudioOutput{
+					ID:         device.ID,
+					Name:       device.Name,
+					Transport:  device.Transport,
+					Headphones: device.Headphones,
+					Default:    true,
+				})
+			}
+			c.audioOutputs = outputs
+			c.audioAt = now
+		}
+		if len(c.audioOutputs) > 0 {
+			out.AudioOutputs = append([]state.AudioOutput(nil), c.audioOutputs...)
+			for index := range out.AudioOutputs {
+				if out.AudioOutputs[index].Default {
+					selected := out.AudioOutputs[index]
+					out.AudioOutput = &selected
+					break
+				}
+			}
+			if out.AudioOutput == nil {
+				selected := out.AudioOutputs[0]
+				out.AudioOutput = &selected
+			}
+		}
+		if media, ok := platform.MediaSnapshot(); ok {
+			out.Media = media
+		}
+	}
+
 	if c.localSession && c.windowApp.Load() {
 		window, ok := platform.ActiveWindow(c.windowTitle.Load())
 		if ok {
@@ -316,13 +379,6 @@ func (c *Collector) sample() state.State {
 	}
 	if inUse, ok := platform.MicrophoneInUse(); ok {
 		out.MicrophoneInUse = &inUse
-	}
-	if audio, ok := platform.AudioOutput(); ok {
-		out.AudioOutput = &state.AudioOutput{
-			Name:       audio.Name,
-			Transport:  audio.Transport,
-			Headphones: audio.Headphones,
-		}
 	}
 
 	if c.mic != nil {

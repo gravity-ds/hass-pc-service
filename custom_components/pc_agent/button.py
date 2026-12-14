@@ -8,7 +8,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import CONF_WOL_BROADCAST, CONF_WOL_PORT, DEFAULT_WOL_PORT
 from .entity import PCAgentEntity
+from .wol import async_send_magic_packet
 
 ACTIONS: dict[str, ButtonEntityDescription] = {
     "lock": ButtonEntityDescription(key="lock", name="Lock", icon="mdi:lock"),
@@ -69,7 +71,53 @@ async def async_setup_entry(
                 runtime.device_info,
             )
         )
+    wol = entry.data.get("wol")
+    if isinstance(wol, dict) and wol.get("mac"):
+        entities.append(PCAgentWakeOnLanButton(runtime, entry))
     async_add_entities(entities)
+
+
+class PCAgentWakeOnLanButton(ButtonEntity):
+    """Send a Wake-on-LAN magic packet from the Home Assistant host."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Wake on LAN"
+    _attr_icon = "mdi:lan-connect"
+
+    def __init__(self, runtime, entry: ConfigEntry) -> None:
+        self._runtime = runtime
+        self._entry = entry
+        self._attr_unique_id = f"{entry.unique_id}_wake_on_lan"
+        self._attr_device_info = runtime.device_info
+
+    def _wol_settings(self) -> tuple[str, str, int]:
+        wol = self._entry.data.get("wol") or {}
+        mac = str(wol.get("mac") or "").strip()
+        if not mac:
+            raise HomeAssistantError("No MAC address is stored for this PC")
+        broadcast = (
+            str(self._entry.options.get(CONF_WOL_BROADCAST, "") or "").strip()
+            or str(wol.get("broadcast") or "").strip()
+            or "255.255.255.255"
+        )
+        try:
+            port = int(self._entry.options.get(CONF_WOL_PORT, DEFAULT_WOL_PORT))
+        except (TypeError, ValueError):
+            port = DEFAULT_WOL_PORT
+        return mac, broadcast, port
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | int]:
+        mac, broadcast, port = self._wol_settings()
+        return {"mac": mac, "broadcast": broadcast, "port": port}
+
+    async def async_press(self) -> None:
+        mac, broadcast, port = self._wol_settings()
+        await async_send_magic_packet(self.hass, mac, broadcast, port)
 
 
 class PCAgentButton(PCAgentEntity, ButtonEntity):

@@ -183,6 +183,54 @@ func TestSnapshotApplyKeepsMachineFields(t *testing.T) {
 	}
 }
 
+func TestHostStoresArtworkAndAppliesMedia(t *testing.T) {
+	host, _ := testHost(t, "secret")
+	conn, decoder := dialHelper(t, host, "secret", 1)
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	var settings message
+	if err := decoder.Decode(&settings); err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	encoder := json.NewEncoder(conn)
+	audio := []state.AudioOutput{{ID: "dev-1", Name: "Speakers", Default: true}}
+	snapshot := &Snapshot{
+		AudioOutput:  &audio[0],
+		AudioOutputs: audio,
+		Media: &state.Media{
+			State: "playing", App: "Spotify", Title: "Song", ArtworkHash: "hash-1",
+		},
+	}
+	if err := encoder.Encode(message{Kind: kindState, State: snapshot}); err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	if err := encoder.Encode(message{Kind: kindArtwork, Hash: "hash-1", Mime: "image/png", Data: "aGVsbG8="}); err != nil {
+		t.Fatalf("artwork: %v", err)
+	}
+	waitFor(t, func() bool {
+		_, _, ok := host.Artwork("hash-1")
+		return ok
+	})
+	data, mime, ok := host.Artwork("hash-1")
+	if !ok || string(data) != "hello" || mime != "image/png" {
+		t.Fatalf("unexpected artwork: %q %q %v", data, mime, ok)
+	}
+	sessionSnapshot, ok := host.Snapshot()
+	if !ok {
+		t.Fatal("snapshot missing")
+	}
+	merged := state.State{}
+	sessionSnapshot.Apply(&merged)
+	if merged.Media == nil || merged.Media.Title != "Song" || merged.Media.ArtworkHash != "hash-1" {
+		t.Fatalf("media not applied: %+v", merged.Media)
+	}
+	if len(merged.AudioOutputs) != 1 || merged.AudioOutput == nil || merged.AudioOutput.ID != "dev-1" {
+		t.Fatalf("audio outputs not applied: %+v", merged.AudioOutputs)
+	}
+	if _, _, ok := host.Artwork(""); ok {
+		t.Fatal("empty hash should not resolve")
+	}
+}
+
 func TestPreferSession(t *testing.T) {
 	idle := &helperConn{snapshot: Snapshot{Presence: &state.Presence{Present: false}}}
 	present := &helperConn{snapshot: Snapshot{Presence: &state.Presence{Present: true}}}

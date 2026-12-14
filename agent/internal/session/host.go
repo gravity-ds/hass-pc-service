@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,6 +39,14 @@ type Host struct {
 	conns    map[int]*helperConn
 	settings Settings
 	nextID   atomic.Int64
+
+	artworkMu sync.Mutex
+	artwork   map[string]artworkBlob
+}
+
+type artworkBlob struct {
+	mime string
+	data []byte
 }
 
 type helperResult struct {
@@ -60,10 +70,11 @@ type helperConn struct {
 // written to the helper token file.
 func NewHost(token string, bus *events.Bus, logger *slog.Logger) *Host {
 	return &Host{
-		logger: logger,
-		token:  token,
-		bus:    bus,
-		conns:  map[int]*helperConn{},
+		logger:  logger,
+		token:   token,
+		bus:     bus,
+		conns:   map[int]*helperConn{},
+		artwork: map[string]artworkBlob{},
 	}
 }
 
@@ -171,6 +182,24 @@ func (h *Host) handle(conn net.Conn) {
 			if msg.Event != nil {
 				h.bus.Publish(msg.Event.Type, msg.Event.Data)
 			}
+		case kindArtwork:
+			if msg.Hash == "" || msg.Data == "" {
+				continue
+			}
+			data, err := base64.StdEncoding.DecodeString(msg.Data)
+			if err != nil || len(data) == 0 || len(data) > 512*1024 {
+				continue
+			}
+			mime := msg.Mime
+			if mime == "" {
+				mime = "image/jpeg"
+			}
+			h.artworkMu.Lock()
+			if len(h.artwork) >= 6 {
+				h.artwork = map[string]artworkBlob{}
+			}
+			h.artwork[msg.Hash] = artworkBlob{mime: mime, data: data}
+			h.artworkMu.Unlock()
 		case kindResult:
 			client.pendingMu.Lock()
 			waiter, ok := client.pending[msg.ID]
@@ -270,6 +299,21 @@ func (h *Host) Run(action string, params map[string]any) error {
 // Notify shows a notification in the interactive session.
 func (h *Host) Notify(title, message string) error {
 	return h.Run("notify", map[string]any{"title": title, "message": message})
+}
+
+// Artwork returns the cached cover art bytes for a media hash.
+func (h *Host) Artwork(hash string) ([]byte, string, bool) {
+	hash = strings.TrimSpace(hash)
+	if hash == "" {
+		return nil, "", false
+	}
+	h.artworkMu.Lock()
+	defer h.artworkMu.Unlock()
+	blob, ok := h.artwork[hash]
+	if !ok || len(blob.data) == 0 {
+		return nil, "", false
+	}
+	return append([]byte(nil), blob.data...), blob.mime, true
 }
 
 // UpdateSettings pushes privacy switches to every connected helper.

@@ -1,8 +1,10 @@
 package platform
 
 import (
+	"errors"
 	"math"
 	"runtime"
+	"sort"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -165,27 +167,152 @@ func setEndpointVolumeScalar(volume *wca.IAudioEndpointVolume, level float32) er
 func comFailed(hr uintptr) bool { return int32(hr) < 0 }
 
 func systemAudioOutput() (*AudioDevice, error) {
-	out := &AudioDevice{}
+	var out *AudioDevice
 	err := withDefaultEndpoint(wca.ERender, func(device *wca.IMMDevice) error {
-		var store *wca.IPropertyStore
-		if err := device.OpenPropertyStore(wca.STGM_READ, &store); err != nil {
-			return err
-		}
-		defer store.Release()
-
-		name := propertyString(store, &wca.PKEY_Device_FriendlyName)
-		formFactor := propertyUint32(store, &wca.PKEY_AudioEndpoint_FormFactor)
-		out.Name = name
-		out.Transport, out.Headphones = classifyAudioOutput(name, formFactor)
+		info := deviceOutputInfo(device)
+		info.Default = true
+		out = &info
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	if out.Name == "" {
+	if out == nil || out.Name == "" {
 		return nil, nil
 	}
 	return out, nil
+}
+
+func deviceOutputInfo(device *wca.IMMDevice) AudioDevice {
+	out := AudioDevice{}
+	var id string
+	if err := device.GetId(&id); err == nil {
+		out.ID = id
+	}
+	var store *wca.IPropertyStore
+	if err := device.OpenPropertyStore(wca.STGM_READ, &store); err != nil {
+		return out
+	}
+	defer store.Release()
+	name := propertyString(store, &wca.PKEY_Device_FriendlyName)
+	formFactor := propertyUint32(store, &wca.PKEY_AudioEndpoint_FormFactor)
+	out.Name = name
+	out.Transport, out.Headphones = classifyAudioOutput(name, formFactor)
+	return out
+}
+
+// systemAudioOutputs lists active render endpoints, default first.
+func systemAudioOutputs() ([]AudioDevice, error) {
+	var out []AudioDevice
+	err := withCOM(func() error {
+		var enumerator *wca.IMMDeviceEnumerator
+		if err := wca.CoCreateInstance(wca.CLSID_MMDeviceEnumerator, 0, wca.CLSCTX_INPROC_SERVER, wca.IID_IMMDeviceEnumerator, &enumerator); err != nil {
+			return err
+		}
+		defer enumerator.Release()
+
+		defaultID := ""
+		var defaultDevice *wca.IMMDevice
+		if err := enumerator.GetDefaultAudioEndpoint(wca.ERender, wca.DEVICE_STATE_ACTIVE, &defaultDevice); err == nil {
+			var defaultIDValue string
+			if idErr := defaultDevice.GetId(&defaultIDValue); idErr == nil {
+				defaultID = defaultIDValue
+			}
+			defaultDevice.Release()
+		}
+
+		var collection *wca.IMMDeviceCollection
+		if err := enumerator.EnumAudioEndpoints(wca.ERender, wca.DEVICE_STATE_ACTIVE, &collection); err != nil {
+			return err
+		}
+		defer collection.Release()
+
+		var count uint32
+		if err := collection.GetCount(&count); err != nil {
+			return err
+		}
+		for index := uint32(0); index < count; index++ {
+			var device *wca.IMMDevice
+			if err := collection.Item(index, &device); err != nil || device == nil {
+				continue
+			}
+			info := deviceOutputInfo(device)
+			device.Release()
+			if info.Name == "" {
+				continue
+			}
+			info.Default = info.ID != "" && info.ID == defaultID
+			out = append(out, info)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Default != out[j].Default {
+			return out[i].Default
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+// IPolicyConfig is the undocumented COM interface Windows uses to change the
+// default audio endpoint; it works for a normal user and is what most device
+// switchers rely on.
+type policyConfig struct{ ole.IUnknown }
+
+type policyConfigVtbl struct {
+	ole.IUnknownVtbl
+	GetMixFormat          uintptr
+	GetDeviceFormat       uintptr
+	ResetDeviceFormat     uintptr
+	SetDeviceFormat       uintptr
+	GetProcessingPeriod   uintptr
+	SetProcessingPeriod   uintptr
+	GetShareMode          uintptr
+	SetShareMode          uintptr
+	GetPropertyValue      uintptr
+	SetPropertyValue      uintptr
+	SetDefaultEndpoint    uintptr
+	SetEndpointVisibility uintptr
+}
+
+func setSystemAudioOutput(id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return errors.New("empty audio output id")
+	}
+	clsid := ole.NewGUID("{870af99c-171d-4f9e-af0d-e63df40c2bc9}")
+	iid := ole.NewGUID("{f8679f50-850a-41cf-9c72-430f290290c8}")
+	const clsctxAll = 0x17
+	return withCOM(func() error {
+		var policy *policyConfig
+		if err := wca.CoCreateInstance(clsid, 0, clsctxAll, iid, &policy); err != nil {
+			return err
+		}
+		defer policy.Release()
+		vtbl := (*policyConfigVtbl)(unsafe.Pointer(policy.RawVTable))
+		deviceID, err := syscall.UTF16PtrFromString(id)
+		if err != nil {
+			return err
+		}
+		var firstErr error
+		// Set the device for console, multimedia and communications roles.
+		for _, role := range []uintptr{0, 1, 2} {
+			hr, _, _ := syscall.SyscallN(
+				vtbl.SetDefaultEndpoint,
+				uintptr(unsafe.Pointer(policy)),
+				uintptr(unsafe.Pointer(deviceID)),
+				role,
+			)
+			if comFailed(hr) && firstErr == nil {
+				firstErr = ole.NewError(hr)
+			}
+		}
+		return firstErr
+	})
 }
 
 func propertyString(store *wca.IPropertyStore, key *wca.PROPERTYKEY) string {

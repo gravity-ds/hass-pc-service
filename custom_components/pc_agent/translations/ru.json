@@ -51,7 +51,9 @@
         "title": "Параметры PC Agent",
         "data": {
           "scan_interval": "Интервал опроса (секунды)",
-          "mic_scan_interval": "Интервал опроса микрофона (секунды)"
+          "mic_scan_interval": "Интервал опроса микрофона (секунды)",
+          "wol_broadcast": "Broadcast-адрес Wake-on-LAN (необязательно)",
+          "wol_port": "Порт Wake-on-LAN"
         }
       }
     }
