@@ -126,7 +126,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          # The arm64 macos-15 pool frequently queues past the job timeout.
+          # Intel runners have the full Xcode SDK, so Go cross-compiles the
+          # arm64 agent and swiftc emits an arm64 SSID helper there instead.
+          - os: macos-15-intel
             arch: arm64
           - os: macos-15-intel
             arch: amd64
@@ -151,9 +154,12 @@ jobs:
             go build -trimpath -ldflags "-s -w -X main.version=$version" \
             -o ../dist/pc-agent ./cmd/pc-agent
       - name: Build SSID helper
+        env:
+          SSID_HELPER_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           SSID_HELPER_APP="$RUNNER_TEMP/SSIDHelper.app" ../scripts/build-ssid-helper.sh
+          file "$RUNNER_TEMP/SSIDHelper.app/Contents/MacOS/SSIDHelper"
       - name: Package
         run: |
           set -euo pipefail
