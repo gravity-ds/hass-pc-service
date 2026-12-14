@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3 — 2026-12-14
+
+- The session helper hides its own console window when Windows starts it from
+  the logon Run entry, so no terminal stays open on the desktop after reboot.
+  Launched from an existing terminal it keeps the console for debugging.
+
 ## 0.4.2 — 2026-12-13
 
 - The agent advertises `_pcagent._tcp` over mDNS, so Home Assistant lists it as
