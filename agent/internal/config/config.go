@@ -45,6 +45,14 @@ type MediaPreset struct {
 	Content string `json:"content"`
 }
 
+// RDPProfile is a named Remote Desktop target. The host is resolved by the
+// agent; Home Assistant only sends the profile ID.
+type RDPProfile struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Host string `json:"host"`
+}
+
 // Config is the on-disk configuration.
 type Config struct {
 	DeviceID    string                 `json:"device_id"`
@@ -70,8 +78,10 @@ type Config struct {
 	Applications []Application `json:"applications,omitempty"`
 	// MediaPresets are the only non-URL media targets HA may start.
 	MediaPresets []MediaPreset `json:"media_presets,omitempty"`
-	// RDPHost is an optional host for the RDP client launcher.
-	RDPHost string `json:"rdp_host,omitempty"`
+	// RDPProfiles are named Remote Desktop targets. RDPHost is kept only for
+	// migration from configs written by earlier releases.
+	RDPProfiles []RDPProfile `json:"rdp_profiles,omitempty"`
+	RDPHost     string       `json:"rdp_host,omitempty"`
 
 	// Language is the local UI language: "en" or "ru".
 	Language string `json:"language,omitempty"`
@@ -223,6 +233,14 @@ func ensureDefaults(cfg *Config) bool {
 			changed = true
 		}
 	}
+	// Earlier releases stored one RDP host. Turn it into the first named
+	// profile so existing installations keep a working button.
+	if strings.TrimSpace(cfg.RDPHost) != "" && len(cfg.RDPProfiles) == 0 {
+		host := strings.TrimSpace(cfg.RDPHost)
+		cfg.RDPProfiles = []RDPProfile{{ID: "rdp", Name: "RDP", Host: host}}
+		cfg.RDPHost = ""
+		changed = true
+	}
 	return changed
 }
 
@@ -251,6 +269,7 @@ func clone(cfg Config) Config {
 		out.Applications[index].Args = append([]string(nil), cfg.Applications[index].Args...)
 	}
 	out.MediaPresets = append([]MediaPreset(nil), cfg.MediaPresets...)
+	out.RDPProfiles = append([]RDPProfile(nil), cfg.RDPProfiles...)
 	return out
 }
 
@@ -333,17 +352,51 @@ func (s *Store) Applications() []Application {
 
 // AddApplication appends an allowlisted program.
 func (s *Store) AddApplication(name, command string, args []string, icon string) (Application, error) {
+	name = strings.TrimSpace(name)
+	command = strings.TrimSpace(command)
+	if name == "" {
+		return Application{}, errors.New("application name is required")
+	}
+	if command == "" {
+		return Application{}, errors.New("application command is required")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	app := Application{
 		ID:      uniqueAppID(s.cfg.Applications, name),
-		Name:    strings.TrimSpace(name),
-		Command: strings.TrimSpace(command),
+		Name:    name,
+		Command: command,
 		Args:    append([]string(nil), args...),
 		Icon:    strings.TrimSpace(icon),
 	}
 	s.cfg.Applications = append(s.cfg.Applications, app)
 	return app, s.saveLocked()
+}
+
+// UpdateApplication edits an allowlisted program while keeping its ID, so
+// Home Assistant entity IDs stay stable across edits.
+func (s *Store) UpdateApplication(id, name, command string, args []string, icon string) error {
+	name = strings.TrimSpace(name)
+	command = strings.TrimSpace(command)
+	if name == "" {
+		return errors.New("application name is required")
+	}
+	if command == "" {
+		return errors.New("application command is required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for index := range s.cfg.Applications {
+		if s.cfg.Applications[index].ID != id {
+			continue
+		}
+		s.cfg.Applications[index].Name = name
+		s.cfg.Applications[index].Command = command
+		s.cfg.Applications[index].Args = append([]string(nil), args...)
+		s.cfg.Applications[index].Icon = strings.TrimSpace(icon)
+		return s.saveLocked()
+	}
+	return fmt.Errorf("unknown application %q", id)
 }
 
 // RemoveApplication removes an allowlisted program.
@@ -444,12 +497,91 @@ func (s *Store) MediaPreset(key string) (MediaPreset, bool) {
 	return MediaPreset{}, false
 }
 
-// SetRDPHost persists the optional RDP host.
-func (s *Store) SetRDPHost(host string) error {
+// RDPProfiles returns a copy of the configured Remote Desktop profiles.
+func (s *Store) RDPProfiles() []RDPProfile {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]RDPProfile(nil), s.cfg.RDPProfiles...)
+}
+
+// AddRDPProfile appends a named Remote Desktop target.
+func (s *Store) AddRDPProfile(name, host string) (RDPProfile, error) {
+	name = strings.TrimSpace(name)
+	host = strings.TrimSpace(host)
+	if name == "" {
+		return RDPProfile{}, errors.New("RDP profile name is required")
+	}
+	if host == "" {
+		return RDPProfile{}, errors.New("RDP host is required")
+	}
+	if len(name) > 120 || len(host) > 255 || strings.ContainsAny(host, "\r\n") {
+		return RDPProfile{}, errors.New("invalid RDP profile")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cfg.RDPHost = strings.TrimSpace(host)
+	profile := RDPProfile{
+		ID:   uniqueRDPID(s.cfg.RDPProfiles, name),
+		Name: name,
+		Host: host,
+	}
+	s.cfg.RDPProfiles = append(s.cfg.RDPProfiles, profile)
+	return profile, s.saveLocked()
+}
+
+// UpdateRDPProfile edits a named Remote Desktop target.
+func (s *Store) UpdateRDPProfile(id, name, host string) error {
+	name = strings.TrimSpace(name)
+	host = strings.TrimSpace(host)
+	if name == "" {
+		return errors.New("RDP profile name is required")
+	}
+	if host == "" {
+		return errors.New("RDP host is required")
+	}
+	if len(name) > 120 || len(host) > 255 || strings.ContainsAny(host, "\r\n") {
+		return errors.New("invalid RDP profile")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for index := range s.cfg.RDPProfiles {
+		if s.cfg.RDPProfiles[index].ID != id {
+			continue
+		}
+		s.cfg.RDPProfiles[index].Name = name
+		s.cfg.RDPProfiles[index].Host = host
+		return s.saveLocked()
+	}
+	return fmt.Errorf("unknown RDP profile %q", id)
+}
+
+// RemoveRDPProfile deletes a named Remote Desktop target.
+func (s *Store) RemoveRDPProfile(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	filtered := s.cfg.RDPProfiles[:0]
+	for _, profile := range s.cfg.RDPProfiles {
+		if profile.ID != id {
+			filtered = append(filtered, profile)
+		}
+	}
+	s.cfg.RDPProfiles = filtered
 	return s.saveLocked()
+}
+
+// RDPProfile finds a profile by id or display name.
+func (s *Store) RDPProfile(key string) (RDPProfile, bool) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return RDPProfile{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, profile := range s.cfg.RDPProfiles {
+		if strings.EqualFold(profile.ID, key) || strings.EqualFold(profile.Name, key) {
+			return profile, true
+		}
+	}
+	return RDPProfile{}, false
 }
 
 // SetLanguage persists the local UI language.
@@ -481,6 +613,22 @@ func (s *Store) SetDeviceName(name string) error {
 	defer s.mu.Unlock()
 	s.cfg.DeviceName = strings.TrimSpace(name)
 	return s.saveLocked()
+}
+
+func uniqueRDPID(existing []RDPProfile, name string) string {
+	base := slug(name)
+	if base == "" {
+		base = "rdp"
+	}
+	ids := map[string]bool{}
+	for _, profile := range existing {
+		ids[profile.ID] = true
+	}
+	id := base
+	for index := 2; ids[id]; index++ {
+		id = fmt.Sprintf("%s_%d", base, index)
+	}
+	return id
 }
 
 func uniqueAppID(existing []Application, name string) string {

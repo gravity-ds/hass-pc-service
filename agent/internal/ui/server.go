@@ -39,10 +39,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /window", s.saveWindow)
 	mux.HandleFunc("POST /window/accessibility", s.requestAccessibility)
 	mux.HandleFunc("POST /apps/add", s.addApplication)
+	mux.HandleFunc("POST /apps/update", s.updateApplication)
 	mux.HandleFunc("POST /apps/remove", s.removeApplication)
 	mux.HandleFunc("POST /media/add", s.addMediaPreset)
 	mux.HandleFunc("POST /media/remove", s.removeMediaPreset)
-	mux.HandleFunc("POST /rdp", s.saveRDP)
+	mux.HandleFunc("POST /rdp/add", s.addRDPProfile)
+	mux.HandleFunc("POST /rdp/update", s.updateRDPProfile)
+	mux.HandleFunc("POST /rdp/remove", s.removeRDPProfile)
 	mux.HandleFunc("POST /language", s.saveLanguage)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -158,6 +161,12 @@ type mediaPresetView struct {
 	Content string
 }
 
+type rdpProfileView struct {
+	ID   string
+	Name string
+	Host string
+}
+
 var actionDefinitions = []struct {
 	Key      string
 	LabelKey string
@@ -171,26 +180,28 @@ var actionDefinitions = []struct {
 }
 
 type pageData struct {
-	Lang           string
-	T              map[string]string
-	DeviceID       string
-	DeviceName     string
-	Version        string
-	APIPort        int
-	UIPort         int
-	PairingActive  bool
-	PairingCode    string
-	PairingExpires string
-	Clients        []clientView
-	Actions        []actionView
-	Applications   []applicationView
-	MediaPresets   []mediaPresetView
-	RDPHost        string
-	State          state.State
-	Uptime         string
-	Battery        string
-	Network        string
-	Now            string
+	Lang            string
+	T               map[string]string
+	DeviceID        string
+	DeviceName      string
+	Version         string
+	APIPort         int
+	UIPort          int
+	PairingActive   bool
+	PairingCode     string
+	PairingExpires  string
+	Clients         []clientView
+	Actions         []actionView
+	Applications    []applicationView
+	MediaPresets    []mediaPresetView
+	RDPProfiles     []rdpProfileView
+	EditApplication *applicationView
+	EditRDP         *rdpProfileView
+	State           state.State
+	Uptime          string
+	Battery         string
+	Network         string
+	Now             string
 
 	MicrophoneSupported bool
 	MicrophoneEnabled   bool
@@ -242,6 +253,32 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 			Content: preset.Content,
 		})
 	}
+	rdpProfiles := make([]rdpProfileView, 0, len(cfg.RDPProfiles))
+	for _, profile := range cfg.RDPProfiles {
+		rdpProfiles = append(rdpProfiles, rdpProfileView{
+			ID:   profile.ID,
+			Name: profile.Name,
+			Host: profile.Host,
+		})
+	}
+	var editApplication *applicationView
+	if id := strings.TrimSpace(r.URL.Query().Get("edit_app")); id != "" {
+		if app, ok := s.store.Application(id); ok {
+			editApplication = &applicationView{
+				ID:      app.ID,
+				Name:    app.Name,
+				Command: app.Command,
+				Args:    strings.Join(app.Args, "\n"),
+				Icon:    app.Icon,
+			}
+		}
+	}
+	var editRDP *rdpProfileView
+	if id := strings.TrimSpace(r.URL.Query().Get("edit_rdp")); id != "" {
+		if profile, ok := s.store.RDPProfile(id); ok {
+			editRDP = &rdpProfileView{ID: profile.ID, Name: profile.Name, Host: profile.Host}
+		}
+	}
 
 	microphoneRunning, microphoneErr := s.collector.MicrophoneStatus()
 	if queryErr := r.URL.Query().Get("mic_error"); queryErr != "" {
@@ -263,24 +300,26 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data := pageData{
-		Lang:          lang,
-		T:             translations(lang),
-		DeviceID:      cfg.DeviceID,
-		DeviceName:    cfg.DeviceName,
-		Version:       s.version,
-		APIPort:       cfg.APIPort,
-		UIPort:        cfg.UIPort,
-		PairingActive: active,
-		Clients:       clients,
-		Actions:       actions,
-		Applications:  applications,
-		MediaPresets:  mediaPresets,
-		RDPHost:       cfg.RDPHost,
-		State:         snapshot,
-		Uptime:        formatUptime(snapshot.UptimeSeconds, lang),
-		Battery:       formatBattery(snapshot.Battery, lang),
-		Network:       formatNetwork(snapshot.Network),
-		Now:           time.Now().Format("2006-01-02 15:04:05"),
+		Lang:            lang,
+		T:               translations(lang),
+		DeviceID:        cfg.DeviceID,
+		DeviceName:      cfg.DeviceName,
+		Version:         s.version,
+		APIPort:         cfg.APIPort,
+		UIPort:          cfg.UIPort,
+		PairingActive:   active,
+		Clients:         clients,
+		Actions:         actions,
+		Applications:    applications,
+		MediaPresets:    mediaPresets,
+		RDPProfiles:     rdpProfiles,
+		EditApplication: editApplication,
+		EditRDP:         editRDP,
+		State:           snapshot,
+		Uptime:          formatUptime(snapshot.UptimeSeconds, lang),
+		Battery:         formatBattery(snapshot.Battery, lang),
+		Network:         formatNetwork(snapshot.Network),
+		Now:             time.Now().Format("2006-01-02 15:04:05"),
 
 		MicrophoneSupported: s.collector.MicrophoneSupported(),
 		MicrophoneEnabled:   cfg.MicrophoneEnabled,
@@ -314,23 +353,46 @@ func (s *Server) addApplication(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
+	if _, err := s.store.AddApplication(
+		r.FormValue("name"),
+		r.FormValue("command"),
+		formArgs(r.FormValue("args")),
+		r.FormValue("icon"),
+	); err != nil {
+		s.logger.Error("add application", "error", err)
+		http.Error(w, "could not add application: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, "/#applications", http.StatusSeeOther)
+}
+
+func (s *Server) updateApplication(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.UpdateApplication(
+		r.FormValue("id"),
+		r.FormValue("name"),
+		r.FormValue("command"),
+		formArgs(r.FormValue("args")),
+		r.FormValue("icon"),
+	); err != nil {
+		s.logger.Error("update application", "error", err)
+		http.Error(w, "could not update application: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, "/#applications", http.StatusSeeOther)
+}
+
+func formArgs(value string) []string {
 	var args []string
-	for _, line := range strings.Split(r.FormValue("args"), "\n") {
+	for _, line := range strings.Split(value, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			args = append(args, line)
 		}
 	}
-	if _, err := s.store.AddApplication(
-		r.FormValue("name"),
-		r.FormValue("command"),
-		args,
-		r.FormValue("icon"),
-	); err != nil {
-		s.logger.Error("add application", "error", err)
-		http.Error(w, "could not add application", http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, "/#applications", http.StatusSeeOther)
+	return args
 }
 
 func (s *Server) removeApplication(w http.ResponseWriter, r *http.Request) {
@@ -380,15 +442,47 @@ func (s *Server) removeMediaPreset(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/#media", http.StatusSeeOther)
 }
 
-func (s *Server) saveRDP(w http.ResponseWriter, r *http.Request) {
+func (s *Server) addRDPProfile(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	if err := s.store.SetRDPHost(r.FormValue("host")); err != nil {
-		s.logger.Error("save RDP host", "error", err)
-		http.Error(w, "could not save RDP host", http.StatusInternalServerError)
+	if _, err := s.store.AddRDPProfile(r.FormValue("name"), r.FormValue("host")); err != nil {
+		s.logger.Error("add RDP profile", "error", err)
+		http.Error(w, "could not add RDP profile: "+err.Error(), http.StatusBadRequest)
 		return
+	}
+	http.Redirect(w, r, "/#remote", http.StatusSeeOther)
+}
+
+func (s *Server) updateRDPProfile(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.UpdateRDPProfile(
+		r.FormValue("id"),
+		r.FormValue("name"),
+		r.FormValue("host"),
+	); err != nil {
+		s.logger.Error("update RDP profile", "error", err)
+		http.Error(w, "could not update RDP profile: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, "/#remote", http.StatusSeeOther)
+}
+
+func (s *Server) removeRDPProfile(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if id := r.FormValue("id"); id != "" {
+		if err := s.store.RemoveRDPProfile(id); err != nil {
+			s.logger.Error("remove RDP profile", "error", err)
+			http.Error(w, "could not remove RDP profile", http.StatusInternalServerError)
+			return
+		}
 	}
 	http.Redirect(w, r, "/#remote", http.StatusSeeOther)
 }

@@ -64,6 +64,38 @@ func TestMediaPlayPresetResolution(t *testing.T) {
 	}
 }
 
+func TestResolveRDPHost(t *testing.T) {
+	server := testServer(t)
+	if host, err := server.resolveRDPHost(nil); err != nil || host != "" {
+		t.Fatalf("no profiles should open the client: %q %v", host, err)
+	}
+	first, err := server.store.AddRDPProfile("Office", "office.example:3389")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := server.resolveRDPHost(map[string]any{"id": first.ID})
+	if err != nil || host != "office.example:3389" {
+		t.Fatalf("explicit profile should resolve: %q %v", host, err)
+	}
+	if host, err := server.resolveRDPHost(nil); err != nil || host != first.Host {
+		t.Fatalf("single profile should be the default: %q %v", host, err)
+	}
+	if _, err := server.resolveRDPHost(map[string]any{"id": "missing"}); err == nil {
+		t.Fatal("unknown RDP profile should fail")
+	}
+	second, err := server.store.AddRDPProfile("Home", "home.example:3389")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.resolveRDPHost(nil); err == nil {
+		t.Fatal("multiple profiles need an explicit id")
+	}
+	host, err = server.resolveRDPHost(map[string]any{"id": second.ID})
+	if err != nil || host != "home.example:3389" {
+		t.Fatalf("second profile should resolve: %q %v", host, err)
+	}
+}
+
 func TestStringParam(t *testing.T) {
 	if _, ok := stringParam(map[string]any{"id": 5}, "id"); ok {
 		t.Fatal("non-string should not parse")

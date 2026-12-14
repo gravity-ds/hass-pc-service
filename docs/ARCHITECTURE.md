@@ -119,10 +119,10 @@ Windows agent therefore runs in two roles:
   `no interactive session is connected` while no helper is attached.
 - Actions routed to the session: lock, display off, logout, volume/mute,
   audio output switching, media transport/seek/content, allowlisted apps,
-  Steam games, RDP and notifications. Sleep, shutdown and restart stay in the
-  service. Media playback and audio devices exist only inside the user
-  session, so the service answers `no interactive session is connected` while
-  no helper is attached.
+  named RDP profiles, Steam games and notifications. Sleep, shutdown and
+  restart stay in the service. Media playback and audio devices exist only
+  inside the user session, so the service answers `no interactive session is
+  connected` while no helper is attached.
 - The service is registered with `-install-service`; each user enables the
   helper with `-install-session`, which writes the per-user `Run` entry. The
   service config directory gets an explicit ACL in the installer.
@@ -163,7 +163,13 @@ troubleshooting.
 - Media player: metadata, duration/position (with `media_position_updated_at`
   from the snapshot timestamp), state, source list from presets, and
   play/pause/stop/next/previous/seek/select_source/play_media. `play_media`
-  accepts a preset name/id or an http(s) URL.
+  accepts a preset name/id or an http(s) URL. Each preset also gets a
+  `Play <name>` button on the device page.
+- RDP: each named profile returned by `/apps` becomes a `Launch <name>` button;
+  the button sends only the profile id and the agent resolves the host locally.
+- Applications can be added, edited (ID preserved, so entity ids stay stable)
+  and removed from the local UI; the integration needs a reload for the new
+  button list.
 - Wake-on-LAN: the button sends a 102-byte magic packet from the HA host via
   UDP; options override broadcast address and port.
 - Zeroconf discovery: the manifest declares `_pcagent._tcp.local.`; the config
@@ -175,6 +181,10 @@ troubleshooting.
   cache the WoL target. Reauth uses a new code. Reconfigure changes the
   address without pairing again. Options: poll and microphone intervals, WoL
   broadcast and port.
+- Local UI editing: applications and named RDP connections can be added,
+  edited and removed. Editing keeps IDs stable so HA entities keep working;
+  the integration is reloaded to refresh buttons after changes. Media presets
+  get both media-player sources and `Play <preset>` buttons.
 - Diagnostics redact the token.
 
 ### Events and device triggers
@@ -206,10 +216,10 @@ then long-polls. Event entities group the streams (`session`, `app`, `audio`,
 | Wi-Fi SSID | `netsh wlan show interfaces` (Windows) | UTF-8 console output |
 | allowlisted apps | `exec` without shell | buttons/services only by app id |
 | Steam games | local `appmanifest_*.acf` | `steam://rungameid/<id>` |
-| RDP client | Windows App / mstsc / xfreerdp | client launch only; no server enable |
+| RDP profiles | named host list in agent config | one Launch &lt;name&gt; button per profile; host stays on the PC |
 | lock/sleep/shutdown/restart/display off | platform | buttons, dangerous actions opt-in |
 | notification | toast (Windows), `osascript` (macOS) | notify entity |
-| media_player | SMTC (Windows), MediaRemote/AppleScript (macOS) | play/pause/stop/next/prev/seek, metadata, presets, artwork |
+| media_player | SMTC (Windows), MediaRemote/AppleScript (macOS) | play/pause/stop/next/prev/seek, metadata, presets, artwork; one Play &lt;preset&gt; button per preset |
 | online (PC on/off) | last successful poll | connectivity binary sensor, 15 s grace |
 | wake on LAN | adapter MAC/broadcast (Windows, macOS) | HA sends magic packet; button works while off |
 | session/power/display events | platform | event entities + native device triggers |

@@ -105,7 +105,7 @@ class PCAgentRuntimeData:
     mic_coordinator: PCAgentMicrophoneCoordinator | None
     activity_coordinator: PCAgentActivityCoordinator | None
     apps: list[dict[str, Any]]
-    rdp_configured: bool
+    rdp_profiles: list[dict[str, Any]]
     steam: SteamSelection
     info: dict[str, Any]
     device_info: DeviceInfo
@@ -271,14 +271,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: PCAgentConfigEntry) -> b
 
     online = live_info is not None and coordinator.last_update_success
     apps: list[dict[str, Any]] = []
-    rdp_configured = False
+    rdp_profiles: list[dict[str, Any]] = []
     steam_games: list[dict[str, Any]] = []
     media_presets: list[dict[str, Any]] = []
     if online:
         try:
             apps_payload = await client.get_apps()
             apps = list(apps_payload.get("apps") or [])
-            rdp_configured = bool(apps_payload.get("rdp_configured"))
+            rdp_profiles = list(apps_payload.get("rdp_profiles") or [])
+            if not rdp_profiles and apps_payload.get("rdp_configured"):
+                # Compatibility with agents before named RDP profiles.
+                rdp_profiles = [{"id": "", "name": "RDP"}]
         except PCAgentError as err:
             _LOGGER.debug("Could not load allowlisted apps: %s", err)
         try:
@@ -298,7 +301,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PCAgentConfigEntry) -> b
         mic_coordinator=mic_coordinator,
         activity_coordinator=activity_coordinator,
         apps=apps,
-        rdp_configured=rdp_configured,
+        rdp_profiles=rdp_profiles,
         steam=SteamSelection(steam_games),
         info=info,
         device_info=device_info,

@@ -121,7 +121,7 @@ class PCAgentClient:
         return await self._request("GET", "/activity", timeout=5)
 
     async def get_apps(self) -> dict[str, Any]:
-        """Return the allowlisted applications and RDP configuration."""
+        """Return allowlisted applications and named RDP profiles."""
         return await self._request("GET", "/apps", timeout=10)
 
     async def get_steam_games(self) -> dict[str, Any]:

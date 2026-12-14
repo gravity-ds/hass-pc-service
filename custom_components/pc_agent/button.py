@@ -35,7 +35,7 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Create buttons for enabled actions."""
+    """Create buttons for enabled actions, apps, RDP, Steam and media."""
     runtime = entry.runtime_data
     enabled = set(runtime.info.get("capabilities", {}).get("actions", []))
     entities = [
@@ -58,10 +58,26 @@ async def async_setup_entry(
         for app in runtime.apps
         if app.get("id")
     )
-    if runtime.rdp_configured:
-        entities.append(
-            PCAgentRDPButton(runtime.coordinator, entry, runtime.device_info)
+    entities.extend(
+        PCAgentMediaPresetButton(
+            runtime.coordinator,
+            entry,
+            preset,
+            runtime.device_info,
         )
+        for preset in runtime.media_presets
+        if preset.get("id")
+    )
+    entities.extend(
+        PCAgentRDPButton(
+            runtime.coordinator,
+            entry,
+            profile,
+            runtime.device_info,
+        )
+        for profile in runtime.rdp_profiles
+        if profile.get("name")
+    )
     if runtime.steam.games:
         entities.append(
             PCAgentSteamButton(
@@ -145,12 +161,7 @@ class PCAgentAppButton(PCAgentEntity, ButtonEntity):
     """Launch one allowlisted application."""
 
     def __init__(self, coordinator, entry: ConfigEntry, app: dict, device_info) -> None:
-        super().__init__(
-            coordinator,
-            entry,
-            f"app_{app['id']}",
-            device_info,
-        )
+        super().__init__(coordinator, entry, f"app_{app['id']}", device_info)
         self._app_id = str(app["id"])
         self._attr_name = f"Launch {app.get('name') or app['id']}"
         self._attr_icon = app.get("icon") or "mdi:application"
@@ -159,17 +170,40 @@ class PCAgentAppButton(PCAgentEntity, ButtonEntity):
         await self.async_execute("launch_app", {"app_id": self._app_id})
 
 
-class PCAgentRDPButton(PCAgentEntity, ButtonEntity):
-    """Open the configured RDP client."""
+class PCAgentMediaPresetButton(PCAgentEntity, ButtonEntity):
+    """Start one configured media preset (playlist, track or URL)."""
 
-    _attr_name = "Launch RDP"
-    _attr_icon = "mdi:remote-desktop"
+    _attr_icon = "mdi:playlist-play"
 
-    def __init__(self, coordinator, entry: ConfigEntry, device_info) -> None:
-        super().__init__(coordinator, entry, "launch_rdp", device_info)
+    def __init__(self, coordinator, entry: ConfigEntry, preset: dict, device_info) -> None:
+        super().__init__(
+            coordinator,
+            entry,
+            f"media_preset_{preset['id']}",
+            device_info,
+        )
+        self._preset_id = str(preset["id"])
+        self._attr_name = f"Play {preset.get('name') or preset['id']}"
 
     async def async_press(self) -> None:
-        await self.async_execute("launch_rdp")
+        await self.async_execute("media_play_preset", {"id": self._preset_id})
+
+
+class PCAgentRDPButton(PCAgentEntity, ButtonEntity):
+    """Open one configured RDP connection."""
+
+    _attr_icon = "mdi:remote-desktop"
+
+    def __init__(self, coordinator, entry: ConfigEntry, profile: dict, device_info) -> None:
+        profile_id = str(profile.get("id") or "")
+        suffix = f"rdp_{profile_id}" if profile_id else "launch_rdp"
+        super().__init__(coordinator, entry, suffix, device_info)
+        self._profile_id = profile_id
+        self._attr_name = f"Launch {profile.get('name') or 'RDP'}"
+
+    async def async_press(self) -> None:
+        params = {"id": self._profile_id} if self._profile_id else {}
+        await self.async_execute("launch_rdp", params)
 
 
 class PCAgentSteamButton(PCAgentEntity, ButtonEntity):

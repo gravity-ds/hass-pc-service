@@ -200,21 +200,23 @@ The local settings UI has these sections:
 
 - **General** — language, device information and live status.
 - **Sensors** — microphone capture, window tracking and privacy controls.
-- **Applications** — allowlisted programs. Add a name, command and one argument
-  per line. After adding or removing an entry, reload the PC Agent integration
-  in Home Assistant so buttons appear/disappear.
+- **Applications** — allowlisted programs. Add or edit the name, command,
+  arguments and icon. After adding, editing or removing an entry, reload the PC
+  Agent integration in Home Assistant so buttons appear/disappear or pick up
+  the new name.
 - **Media** — named media presets shown as sources in the Home Assistant media
-  player. Content can be a plain `http(s)` URL, an app URI handled by the OS
-  (for example `spotify:playlist:...`), or `playlist:Name` / `track:Name` for
-  the macOS Music/Spotify adapters. Reload the integration after adding presets
-  to refresh the source list.
-- **Wake-on-LAN options** — the integration options hold the Wake-on-LAN
+  player. Each preset also gets a **Play &lt;name&gt;** button on the device page.
+  Content can be a plain `http(s)` URL, an app URI handled by the OS (for
+  example `spotify:playlist:...`), or `playlist:Name` / `track:Name` for the
+  macOS Music/Spotify adapters. Reload the integration after adding presets to
+  refresh the source list and buttons.
+- **Remote Desktop** — a list of named RDP connections with a host each; add,
+  edit or remove entries. Every saved connection has its own **Launch
+  &lt;name&gt;** button in Home Assistant.
+- **Wake-on-LAN options** - the integration options hold the Wake-on-LAN
   broadcast address (optional, defaults to the address reported by the agent)
   and UDP port (default 9).
-- **Remote Desktop** — optional RDP host. The button opens Windows App on
-  macOS, `mstsc` on Windows and `xfreerdp` on Linux. The RDP *server* is not
-  enabled by the agent.
-- **Actions** — opt-in destructive actions.
+- **Actions** - opt-in destructive actions.
 - **Connection** — pairing and paired instances.
 - **Security** — local-only UI, token storage and network guidance.
 
@@ -231,8 +233,9 @@ The integration creates a single device with:
   type, Wi-Fi SSID;
 - binary sensors: online (PC on/off, debounced 15 s), locked, display on,
   charging, fullscreen, microphone in use, headphones connected;
-- buttons: lock, sleep, display off, Wake on LAN, allowlisted apps, RDP, Steam
-  launch;
+- buttons: lock, sleep, display off, Wake on LAN, allowlisted apps, one button
+  per RDP connection, Steam launch, and one **Play &lt;preset&gt;** button per
+  media preset;
 - number/switch: volume, mute;
 - select: Steam game, default audio output;
 - media player: state, title/artist/album/app, position/duration, cover art
