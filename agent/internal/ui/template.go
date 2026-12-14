@@ -359,7 +359,7 @@ var pageTemplate = template.Must(template.New("index").Parse(`<!doctype html>
                   <td><div class="app-row"><span class="app-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M8 9h8M8 13h5"></path></svg></span><span><span class="app-name">{{.Name}}</span><span class="app-id">{{.ID}}</span></span></div></td>
                   <td><pre class="app-command">{{.Command}}
 {{.Args}}</pre></td>
-                  <td class="actions"><form method="post" action="/apps/remove" onsubmit="return confirm('{{$.T.confirm_remove}}')"><input type="hidden" name="id" value="{{.ID}}"><button class="btn danger small" type="submit">{{$.T.remove}}</button></form></td>
+                  <td class="actions"><div style="display:flex;justify-content:flex-end;gap:8px;align-items:center"><a class="btn secondary small" href="/?edit_app={{.ID}}#applications">{{$.T.edit}}</a><form method="post" action="/apps/remove" onsubmit="return confirm('{{$.T.confirm_remove}}')"><input type="hidden" name="id" value="{{.ID}}"><button class="btn danger small" type="submit">{{$.T.remove}}</button></form></div></td>
                 </tr>
                 {{end}}
               </tbody>
@@ -369,6 +369,22 @@ var pageTemplate = template.Must(template.New("index").Parse(`<!doctype html>
           {{end}}
         </div>
         <div class="panel">
+          {{if .EditApplication}}
+          <h3>{{.T.edit_application}}</h3>
+          <p class="panel-desc">{{.T.app_help_edit}}</p>
+          <form method="post" action="/apps/update">
+            <input type="hidden" name="id" value="{{.EditApplication.ID}}">
+            <div class="form-grid">
+              <label class="field">{{.T.app_name}}<input type="text" name="name" value="{{.EditApplication.Name}}" required></label>
+              <label class="field">{{.T.app_command}}<input type="text" name="command" value="{{.EditApplication.Command}}" required></label>
+            </div>
+            <div class="form-grid" style="margin-top:12px">
+              <label class="field">{{.T.app_args}}<textarea name="args">{{.EditApplication.Args}}</textarea></label>
+              <label class="field">{{.T.app_icon}}<input type="text" name="icon" value="{{.EditApplication.Icon}}"></label>
+            </div>
+            <div class="actions-bar"><a class="btn secondary" href="/#applications">{{.T.cancel}}</a><button class="btn primary" type="submit">{{.T.save_changes}}</button></div>
+          </form>
+          {{else}}
           <h3>{{.T.add_application}}</h3>
           <p class="panel-desc">{{.T.app_help}}</p>
           <form method="post" action="/apps/add">
@@ -382,6 +398,7 @@ var pageTemplate = template.Must(template.New("index").Parse(`<!doctype html>
             </div>
             <div class="actions-bar"><button class="btn primary" type="submit">{{.T.add_application}}</button></div>
           </form>
+          {{end}}
           <div class="muted small" style="margin-top:10px">{{.T.app_reload_note}}</div>
         </div>
       </section>
@@ -428,12 +445,48 @@ var pageTemplate = template.Must(template.New("index").Parse(`<!doctype html>
       <section class="section" id="remote" hidden>
         <div class="section-head"><h2>{{.T.remote_title}}</h2><p>{{.T.remote_desc}}</p></div>
         <div class="panel">
-          <h3>{{.T.rdp_client_title}}</h3>
+          <h3>{{.T.rdp_profiles}}</h3>
+          {{if .RDPProfiles}}
+            <table class="table" style="margin-top:14px">
+              <thead><tr><th>{{.T.rdp_profile_name}}</th><th>{{.T.rdp_profile_host}}</th><th></th></tr></thead>
+              <tbody>
+                {{range .RDPProfiles}}
+                <tr>
+                  <td><div class="app-row"><span class="app-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></span><span><span class="app-name">{{.Name}}</span><span class="app-id">{{.ID}}</span></span></div></td>
+                  <td><pre class="app-command">{{.Host}}</pre></td>
+                  <td class="actions"><div style="display:flex;justify-content:flex-end;gap:8px;align-items:center"><a class="btn secondary small" href="/?edit_rdp={{.ID}}#remote">{{$.T.edit}}</a><form method="post" action="/rdp/remove" onsubmit="return confirm('{{$.T.confirm_remove}}')"><input type="hidden" name="id" value="{{.ID}}"><button class="btn danger small" type="submit">{{$.T.remove}}</button></form></div></td>
+                </tr>
+                {{end}}
+              </tbody>
+            </table>
+          {{else}}
+            <div class="empty" style="margin-top:12px">{{.T.no_rdp_profiles}}</div>
+          {{end}}
+        </div>
+        <div class="panel">
+          {{if .EditRDP}}
+          <h3>{{.T.edit_rdp_profile}}</h3>
           <p class="panel-desc">{{.T.rdp_help}}</p>
-          <form method="post" action="/rdp">
-            <label class="field" style="max-width:420px">{{.T.rdp_host}}<input type="text" name="host" value="{{.RDPHost}}"></label>
-            <div class="actions-bar" style="justify-content:flex-start"><button class="btn primary" type="submit">{{.T.save_rdp}}</button></div>
+          <form method="post" action="/rdp/update">
+            <input type="hidden" name="id" value="{{.EditRDP.ID}}">
+            <div class="form-grid">
+              <label class="field">{{.T.rdp_profile_name}}<input type="text" name="name" value="{{.EditRDP.Name}}" required></label>
+              <label class="field">{{.T.rdp_profile_host}}<input type="text" name="host" value="{{.EditRDP.Host}}" required></label>
+            </div>
+            <div class="actions-bar"><a class="btn secondary" href="/#remote">{{.T.cancel}}</a><button class="btn primary" type="submit">{{.T.save_changes}}</button></div>
           </form>
+          {{else}}
+          <h3>{{.T.add_rdp_profile}}</h3>
+          <p class="panel-desc">{{.T.rdp_help}}</p>
+          <form method="post" action="/rdp/add">
+            <div class="form-grid">
+              <label class="field">{{.T.rdp_profile_name}}<input type="text" name="name" required></label>
+              <label class="field">{{.T.rdp_profile_host}}<input type="text" name="host" required></label>
+            </div>
+            <div class="actions-bar"><button class="btn primary" type="submit">{{.T.add_rdp_profile}}</button></div>
+          </form>
+          {{end}}
+          <div class="muted small" style="margin-top:10px">{{.T.rdp_reload_note}}</div>
         </div>
       </section>
 

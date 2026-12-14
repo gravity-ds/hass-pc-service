@@ -183,9 +183,17 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 	for _, app := range cfg.Applications {
 		apps = append(apps, appView{ID: app.ID, Name: app.Name, Icon: app.Icon})
 	}
+	profiles := make([]map[string]string, 0, len(cfg.RDPProfiles))
+	for _, profile := range cfg.RDPProfiles {
+		profiles = append(profiles, map[string]string{
+			"id":   profile.ID,
+			"name": profile.Name,
+		})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"apps":           apps,
-		"rdp_configured": strings.TrimSpace(cfg.RDPHost) != "",
+		"rdp_profiles":   profiles,
+		"rdp_configured": len(profiles) > 0,
 	})
 }
 
@@ -373,6 +381,16 @@ func (s *Server) performAction(action string, params map[string]any) error {
 	}
 	action, params = resolved, resolvedParams
 
+	// RDP profiles are resolved on the host as well; Home Assistant only
+	// sends the profile id so the connection address stays local.
+	if action == "launch_rdp" {
+		host, err := s.resolveRDPHost(params)
+		if err != nil {
+			return err
+		}
+		params = map[string]any{"host": host}
+	}
+
 	if s.sessions != nil && session.SessionActions()[action] {
 		switch action {
 		case "launch_app":
@@ -415,7 +433,7 @@ func (s *Server) performAction(action string, params map[string]any) error {
 			}
 			return fmt.Errorf("Steam game %d is not installed", appID)
 		case "launch_rdp":
-			host := s.store.Snapshot().RDPHost
+			host, _ := stringParam(params, "host")
 			if err := s.sessions.Run("launch_rdp", map[string]any{"host": host}); err != nil {
 				return err
 			}
@@ -464,7 +482,7 @@ func (s *Server) performAction(action string, params map[string]any) error {
 		}
 		return fmt.Errorf("Steam game %d is not installed", appID)
 	case "launch_rdp":
-		host := s.store.Snapshot().RDPHost
+		host, _ := stringParam(params, "host")
 		if err := launcher.LaunchRDP(host); err != nil {
 			return err
 		}
@@ -472,6 +490,29 @@ func (s *Server) performAction(action string, params map[string]any) error {
 		return nil
 	default:
 		return platform.Perform(action, params)
+	}
+}
+
+func (s *Server) resolveRDPHost(params map[string]any) (string, error) {
+	key, _ := stringParam(params, "id")
+	key = strings.TrimSpace(key)
+	if key != "" {
+		profile, ok := s.store.RDPProfile(key)
+		if !ok {
+			return "", fmt.Errorf("unknown RDP profile %q", key)
+		}
+		return profile.Host, nil
+	}
+	profiles := s.store.RDPProfiles()
+	switch len(profiles) {
+	case 0:
+		// Compatibility with the old single-host configuration: no target
+		// just opens the RDP client.
+		return "", nil
+	case 1:
+		return profiles[0].Host, nil
+	default:
+		return "", errors.New("RDP profile id is required when multiple profiles are configured")
 	}
 }
 

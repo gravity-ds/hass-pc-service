@@ -1,6 +1,22 @@
 # Changelog
 
-## 0.5.0 — 2026-12-14
+## 0.5.1 - 2026-12-14
+
+- Applications can now be edited from the local settings UI without changing
+  their ID, so existing Home Assistant buttons, dashboards and automations stay
+  valid.
+- Remote Desktop settings are now a list of named connections instead of one
+  host field. Existing `rdp_host` configs are migrated automatically. Each
+  connection appears as its own `Launch <name>` button in Home Assistant.
+- Media presets now appear as `Play <name>` buttons on the Home Assistant
+  device page (in addition to the media player source list), making playlists
+  and tracks easy to start without opening the media player dialog.
+- `GET /apps` returns the named RDP profiles; `launch_rdp` accepts a profile id
+  and resolves the host on the agent, so Home Assistant never stores or sends
+  the connection address.
+- Integration and agent version bumped to 0.5.1.
+
+## 0.5.0 - 2026-12-14
 
 - New `media_player` entity: state, title/artist/album, app name, position,
   duration, play/pause/stop/next/previous/seek and cover art (macOS).

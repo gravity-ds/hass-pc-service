@@ -194,7 +194,13 @@ async def test_media_audio_output_and_wake_entities(hass):
         ),
         patch(
             "custom_components.pc_agent.PCAgentClient.get_apps",
-            new=AsyncMock(return_value={"apps": [], "rdp_configured": False}),
+            new=AsyncMock(
+                return_value={
+                    "apps": [],
+                    "rdp_profiles": [{"id": "office", "name": "Office"}],
+                    "rdp_configured": True,
+                }
+            ),
         ),
         patch(
             "custom_components.pc_agent.PCAgentClient.get_steam_games",
@@ -224,6 +230,46 @@ async def test_media_audio_output_and_wake_entities(hass):
         assert audio is not None
         assert audio.state == "AirPods"
         assert set(audio.attributes["options"]) == {"Speakers", "AirPods"}
+
+        media_preset = hass.states.get("button.desktop_play_chill")
+        assert media_preset is not None
+        await hass.services.async_call(
+            "button",
+            "press",
+            {"entity_id": "button.desktop_play_chill"},
+            blocking=True,
+        )
+        post_action.assert_any_await("media_play_preset", {"id": "chill"})
+
+        rdp = hass.states.get("button.desktop_launch_office")
+        assert rdp is not None
+        await hass.services.async_call(
+            "button",
+            "press",
+            {"entity_id": "button.desktop_launch_office"},
+            blocking=True,
+        )
+        post_action.assert_any_await("launch_rdp", {"id": "office"})
+
+        play_preset = hass.states.get("button.desktop_play_chill")
+        assert play_preset is not None
+        await hass.services.async_call(
+            "button",
+            "press",
+            {"entity_id": "button.desktop_play_chill"},
+            blocking=True,
+        )
+        post_action.assert_any_await("media_play_preset", {"id": "chill"})
+
+        rdp = hass.states.get("button.desktop_launch_office")
+        assert rdp is not None
+        await hass.services.async_call(
+            "button",
+            "press",
+            {"entity_id": "button.desktop_launch_office"},
+            blocking=True,
+        )
+        post_action.assert_any_await("launch_rdp", {"id": "office"})
 
         button = hass.states.get("button.desktop_wake_on_lan")
         assert button is not None
