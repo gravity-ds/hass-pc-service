@@ -24,12 +24,13 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/discovery"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/events"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/pairing"
+	"github.com/gravity-ds/hass-pc-service/agent/internal/platform"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/service"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/session"
 	"github.com/gravity-ds/hass-pc-service/agent/internal/ui"
 )
 
-var version = "0.4.2"
+var version = "0.4.3"
 
 const defaultHelperAddress = "127.0.0.1:8767"
 
@@ -493,6 +494,9 @@ func runHost(ctx context.Context, store *config.Store, logger *slog.Logger, help
 
 // runSession runs the helper inside a logged-in desktop session.
 func runSession(logger *slog.Logger, hostAddress, tokenFile string) error {
+	// The logon Run entry starts the helper as a console process; hide that
+	// console so no terminal window stays on the desktop.
+	platform.HideOwnConsole()
 	if tokenFile == "" {
 		path, err := config.DefaultTokenPath()
 		if err != nil {
