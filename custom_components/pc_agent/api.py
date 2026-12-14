@@ -128,6 +128,35 @@ class PCAgentClient:
         """Return installed Steam games."""
         return await self._request("GET", "/steam/games", timeout=10)
 
+    async def get_media_presets(self) -> dict[str, Any]:
+        """Return configured media presets."""
+        return await self._request("GET", "/media/presets", timeout=10)
+
+    async def get_artwork(self, hash_value: str) -> tuple[bytes, str]:
+        """Fetch cached cover art bytes for a media hash."""
+        headers = self._headers()
+        try:
+            async with asyncio.timeout(10):
+                response = await self._session.get(
+                    f"{self._base_url}/media/artwork",
+                    headers=headers,
+                    params={"hash": hash_value},
+                )
+                async with response:
+                    if response.status == 401:
+                        raise PCAgentAuthError("PC Agent rejected the token")
+                    if response.status >= 400:
+                        raise PCAgentAPIError(
+                            response.status,
+                            "artwork_unavailable",
+                            f"PC Agent returned HTTP {response.status}",
+                        )
+                    data = await response.read()
+                    mime = response.headers.get("Content-Type", "image/jpeg")
+                    return data, mime.split(";")[0].strip() or "image/jpeg"
+        except (TimeoutError, aiohttp.ClientError) as err:
+            raise PCAgentConnectionError(str(err)) from err
+
     async def get_events(self, since: int, wait: int = 25) -> dict[str, Any]:
         """Long-poll for events since a cursor."""
         return await self._request(

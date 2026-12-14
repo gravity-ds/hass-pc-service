@@ -3,6 +3,7 @@ package session
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +44,8 @@ type Helper struct {
 
 	mu     sync.Mutex
 	stream *stream
+
+	lastArtwork string
 }
 
 type stream struct {
@@ -137,6 +140,7 @@ func (h *Helper) session(ctx context.Context) (bool, error) {
 
 	h.mu.Lock()
 	h.stream = active
+	h.lastArtwork = ""
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
@@ -199,11 +203,41 @@ func (h *Helper) sendStates(active *stream, done <-chan struct{}) {
 		case <-done:
 			return
 		case <-ticker.C:
-			if err := active.send(message{Kind: kindState, State: h.snapshot()}); err != nil {
+			snapshot := h.snapshot()
+			if err := active.send(message{Kind: kindState, State: snapshot}); err != nil {
 				return
 			}
+			h.forwardArtwork(active, snapshot)
 		}
 	}
+}
+
+func (h *Helper) forwardArtwork(active *stream, snapshot *Snapshot) {
+	hash := ""
+	if snapshot.Media != nil {
+		hash = snapshot.Media.ArtworkHash
+	}
+	if hash == h.lastArtwork {
+		return
+	}
+	if hash == "" {
+		h.lastArtwork = ""
+		return
+	}
+	data, mime, err := platform.MediaArtwork(hash)
+	if err != nil || len(data) == 0 || len(data) > 512*1024 {
+		return
+	}
+	message := message{
+		Kind: kindArtwork,
+		Hash: hash,
+		Mime: mime,
+		Data: base64.StdEncoding.EncodeToString(data),
+	}
+	if err := active.send(message); err != nil {
+		return
+	}
+	h.lastArtwork = hash
 }
 
 func (h *Helper) snapshot() *Snapshot {
@@ -222,6 +256,8 @@ func (h *Helper) snapshot() *Snapshot {
 		AccessibilityGranted: base.AccessibilityGranted,
 		MicrophoneInUse:      base.MicrophoneInUse,
 		AudioOutput:          base.AudioOutput,
+		AudioOutputs:         base.AudioOutputs,
+		Media:                base.Media,
 		Microphone:           base.Microphone,
 		Supports: Supports{
 			Presence:        base.Presence != nil,
@@ -231,7 +267,9 @@ func (h *Helper) snapshot() *Snapshot {
 			ActiveWindow:    platform.ActiveWindowSupported(),
 			MicrophoneInUse: platform.MicrophoneInUseSupported(),
 			AudioOutput:     platform.AudioOutputSupported(),
+			AudioOutputs:    platform.AudioOutputsSupported(),
 			Microphone:      h.collector.MicrophoneSupported(),
+			Media:           platform.MediaSupported(),
 		},
 	}
 	out.MicrophoneRunning, out.MicrophoneError = h.collector.MicrophoneStatus()
@@ -281,9 +319,11 @@ func (h *Helper) perform(action string, params map[string]any) error {
 			return err
 		}
 		switch action {
-		case "set_volume", "set_mute":
+		case "set_volume", "set_mute", "set_audio_output":
 			h.collector.RefreshSlow()
 		case "lock", "monitor_off":
+			h.collector.Refresh()
+		case "media_play", "media_pause", "media_stop", "media_next", "media_previous", "media_seek", "media_play_content":
 			h.collector.Refresh()
 		}
 		return nil

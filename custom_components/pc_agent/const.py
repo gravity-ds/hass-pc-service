@@ -2,7 +2,7 @@
 
 DOMAIN = "pc_agent"
 
-INTEGRATION_VERSION = "0.2.1"
+INTEGRATION_VERSION = "0.5.0"
 CARD_URL = "/pc_agent/pc-agent-card.js"
 CARD_DIRECTORY = "/pc_agent"
 
@@ -24,6 +24,11 @@ CONF_TOKEN = "token"
 CONF_DEVICE_ID = "device_id"
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_MIC_SCAN_INTERVAL = "mic_scan_interval"
+CONF_WOL_BROADCAST = "wol_broadcast"
+CONF_WOL_PORT = "wol_port"
+
+DEFAULT_WOL_PORT = 9
+ONLINE_GRACE_SECONDS = 15
 
 API_VERSION = 1
 

@@ -32,7 +32,10 @@ jobs:
 
   agent-macos:
     name: Agent · macOS (CGO on)
-    runs-on: macos-15
+    # The arm64 macos-15 pool can queue for a long time; the release workflow
+    # still builds both architectures. This job validates the cgo/Objective-C
+    # code on the Intel image, where a runner is available promptly.
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: agent

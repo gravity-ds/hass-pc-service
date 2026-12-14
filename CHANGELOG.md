@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.5.0 — 2026-12-14
+
+- New `media_player` entity: state, title/artist/album, app name, position,
+  duration, play/pause/stop/next/previous/seek and cover art (macOS).
+  Windows uses SMTC metadata and transport through a hidden PowerShell WinRT
+  worker; Windows album art is not available yet.
+- Media presets in the agent UI (Media section) and `/api/v1/media/presets`:
+  named tracks, playlists, URLs or local files appear as sources in Home
+  Assistant. Presets are resolved on the host; HA sends only a preset id/name,
+  and direct `media_play_content` from HA is limited to http(s) URLs.
+- Default audio output can be switched from Home Assistant through a new
+  select entity (Windows `IPolicyConfig::SetDefaultEndpoint`, macOS Core Audio)
+  and the `/state` snapshot now lists all active output devices.
+- Wake-on-LAN: the agent reports the primary adapter MAC, subnet broadcast and
+  WoL flag; the integration adds a Wake on LAN button that sends the magic
+  packet from the Home Assistant host, plus broadcast/port options.
+- New always-available connectivity binary sensor `Online` (PC on/off) with a
+  15 s grace period. The integration caches capabilities, WoL target and the
+  artwork token in the config entry, so it sets up cleanly while the PC is
+  off, keeps the Wake on LAN button available, marks normal entities
+  unavailable, and reloads once when the PC first comes online.
+- Cover art is proxied through an unguessable per-entry URL served by the
+  integration, so the frontend can load `entity_picture` without the API token.
+- Windows session helpers forward media/audio state and artwork messages to
+  the host, and route media/audio-output actions inside the user session.
+- Linux keeps building with stubs: media, artwork and audio-output switching
+  are reported as unsupported capabilities.
+- Integration version bumped to 0.5.0; agent version bumped to 0.5.0.
+
 ## 0.4.3 — 2026-12-14
 
 - The session helper hides its own console window when Windows starts it from

@@ -108,7 +108,56 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 		"microphone_in_use":        snapshot.MicrophoneInUse,
 		"microphone_agent_capture": s.microphoneRunning(),
 		"audio_output":             snapshot.AudioOutput,
+		"audio_outputs":            snapshot.AudioOutputs,
+		"media":                    snapshot.Media,
+		"updated_at":               snapshot.UpdatedAt,
 	})
+}
+
+func (s *Server) mediaPresets(w http.ResponseWriter, r *http.Request) {
+	presets := s.store.MediaPresets()
+	out := make([]map[string]string, 0, len(presets))
+	for _, preset := range presets {
+		out = append(out, map[string]string{
+			"id":   preset.ID,
+			"name": preset.Name,
+			"app":  preset.App,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"presets": out})
+}
+
+// mediaArtwork serves cached cover art for the hash reported in the state.
+func (s *Server) mediaArtwork(w http.ResponseWriter, r *http.Request) {
+	hash := strings.TrimSpace(r.URL.Query().Get("hash"))
+	if hash == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "hash is required")
+		return
+	}
+	var data []byte
+	var mime string
+	var ok bool
+	if s.sessions != nil {
+		data, mime, ok = s.sessions.Artwork(hash)
+	} else {
+		var err error
+		data, mime, err = platform.MediaArtwork(hash)
+		if err == nil && len(data) > 0 {
+			ok = true
+		}
+	}
+	if !ok || len(data) == 0 {
+		writeError(w, http.StatusNotFound, "not_found", "artwork not available")
+		return
+	}
+	if mime == "" {
+		mime = "image/jpeg"
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Header().Set("ETag", `"`+hash+`"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 // microphoneRunning reports capture from the session helper when hosted.
@@ -270,15 +319,60 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 	}
 	s.events.Publish("action", map[string]any{"action": action, "client": clientIDFrom(r.Context())})
 	switch action {
-	case "set_volume", "set_mute":
+	case "set_volume", "set_mute", "set_audio_output":
 		s.collector.RefreshSlow()
 	case "lock", "monitor_off":
+		s.collector.Refresh()
+	case "media_play", "media_pause", "media_stop", "media_next", "media_previous",
+		"media_seek", "media_play_content":
 		s.collector.Refresh()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "action": action})
 }
 
+// resolveMediaAction validates media actions and turns a configured preset
+// into concrete media_play_content. Presets live in the agent config and are
+// resolved on the host so the helper only ever receives the content string.
+func (s *Server) resolveMediaAction(action string, params map[string]any) (string, map[string]any, error) {
+	if action != "media_play_preset" && action != "media_play_content" {
+		return action, params, nil
+	}
+	fromPreset := false
+	if action == "media_play_preset" {
+		key, _ := stringParam(params, "id")
+		if strings.TrimSpace(key) == "" {
+			key, _ = stringParam(params, "name")
+		}
+		preset, ok := s.store.MediaPreset(key)
+		if !ok {
+			return "", nil, fmt.Errorf("unknown media preset %q", key)
+		}
+		params = map[string]any{"content": preset.Content, "app": preset.App}
+		action = "media_play_content"
+		fromPreset = true
+	}
+	if params == nil {
+		params = map[string]any{}
+	}
+	content, _ := stringParam(params, "content")
+	content = strings.TrimSpace(content)
+	if content == "" || len(content) > 4096 || strings.ContainsAny(content, "\r\n\x00") {
+		return "", nil, fmt.Errorf("media_play_content: invalid content")
+	}
+	if !fromPreset && !isHTTPURL(content) {
+		return "", nil, fmt.Errorf("media_play_content: only http(s) URLs or configured presets are allowed")
+	}
+	params["content"] = content
+	return action, params, nil
+}
+
 func (s *Server) performAction(action string, params map[string]any) error {
+	resolved, resolvedParams, err := s.resolveMediaAction(action, params)
+	if err != nil {
+		return err
+	}
+	action, params = resolved, resolvedParams
+
 	if s.sessions != nil && session.SessionActions()[action] {
 		switch action {
 		case "launch_app":
@@ -379,6 +473,11 @@ func (s *Server) performAction(action string, params map[string]any) error {
 	default:
 		return platform.Perform(action, params)
 	}
+}
+
+func isHTTPURL(value string) bool {
+	lower := strings.ToLower(value)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
 func stringParam(params map[string]any, key string) (string, bool) {

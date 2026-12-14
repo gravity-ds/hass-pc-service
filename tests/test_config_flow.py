@@ -59,6 +59,19 @@ async def test_user_flow_creates_entry(hass):
                 }
             ),
         ),
+        patch(
+            "custom_components.pc_agent.config_flow.PCAgentClient.get_state",
+            new=AsyncMock(
+                return_value={
+                    "wake_on_lan": {
+                        "supported": True,
+                        "enabled": True,
+                        "mac": "AA:BB:CC:DD:EE:FF",
+                        "broadcast": "192.168.1.255",
+                    }
+                }
+            ),
+        ),
     ):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
@@ -70,6 +83,9 @@ async def test_user_flow_creates_entry(hass):
     assert result["data"][CONF_HOST] == "192.168.1.50"
     assert result["data"][CONF_PORT] == 8765
     assert result["data"][CONF_TOKEN] == "test-token"
+    assert result["data"]["wol"]["mac"] == "AA:BB:CC:DD:EE:FF"
+    assert result["data"]["info"]["capabilities"]["sensors"] == []
+    assert result["data"]["artwork_token"]
 
 
 @pytest.mark.asyncio
@@ -113,6 +129,10 @@ async def test_zeroconf_flow_creates_entry(hass):
                 }
             ),
         ),
+        patch(
+            "custom_components.pc_agent.config_flow.PCAgentClient.get_state",
+            new=AsyncMock(return_value={}),
+        ),
     ):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {CONF_CODE: "123456"}
@@ -123,6 +143,7 @@ async def test_zeroconf_flow_creates_entry(hass):
     assert result["data"][CONF_HOST] == "192.168.1.50"
     assert result["data"][CONF_PORT] == 8765
     assert result["data"][CONF_TOKEN] == "test-token"
+    assert result["data"]["artwork_token"]
 
 
 @pytest.mark.asyncio

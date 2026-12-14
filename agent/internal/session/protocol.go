@@ -22,6 +22,7 @@ const (
 	kindResult   = "result"
 	kindSettings = "settings"
 	kindShutdown = "shutdown"
+	kindArtwork  = "artwork"
 )
 
 // Settings are the privacy switches the host pushes to a helper.
@@ -40,7 +41,9 @@ type Supports struct {
 	ActiveWindow    bool `json:"active_window"`
 	MicrophoneInUse bool `json:"microphone_in_use"`
 	AudioOutput     bool `json:"audio_output"`
+	AudioOutputs    bool `json:"audio_outputs"`
 	Microphone      bool `json:"microphone"`
+	Media           bool `json:"media"`
 }
 
 // Snapshot is the session-bound part of the agent state.
@@ -49,20 +52,22 @@ type Snapshot struct {
 	Session   int       `json:"session"`
 	Supports  Supports  `json:"supports"`
 
-	Presence             *state.Presence    `json:"presence,omitempty"`
-	Volume               *state.Volume      `json:"volume,omitempty"`
-	Locked               *bool              `json:"locked,omitempty"`
-	DisplayOn            *bool              `json:"display_on,omitempty"`
-	ActiveApp            string             `json:"active_app,omitempty"`
-	ActiveAppID          string             `json:"active_app_id,omitempty"`
-	ActiveWindowTitle    string             `json:"active_window_title,omitempty"`
-	Fullscreen           *bool              `json:"fullscreen,omitempty"`
-	AccessibilityGranted *bool              `json:"accessibility_granted,omitempty"`
-	MicrophoneInUse      *bool              `json:"microphone_in_use,omitempty"`
-	AudioOutput          *state.AudioOutput `json:"audio_output,omitempty"`
-	Microphone           *state.Microphone  `json:"microphone,omitempty"`
-	MicrophoneRunning    bool               `json:"microphone_running"`
-	MicrophoneError      string             `json:"microphone_error,omitempty"`
+	Presence             *state.Presence     `json:"presence,omitempty"`
+	Volume               *state.Volume       `json:"volume,omitempty"`
+	Locked               *bool               `json:"locked,omitempty"`
+	DisplayOn            *bool               `json:"display_on,omitempty"`
+	ActiveApp            string              `json:"active_app,omitempty"`
+	ActiveAppID          string              `json:"active_app_id,omitempty"`
+	ActiveWindowTitle    string              `json:"active_window_title,omitempty"`
+	Fullscreen           *bool               `json:"fullscreen,omitempty"`
+	AccessibilityGranted *bool               `json:"accessibility_granted,omitempty"`
+	MicrophoneInUse      *bool               `json:"microphone_in_use,omitempty"`
+	AudioOutput          *state.AudioOutput  `json:"audio_output,omitempty"`
+	AudioOutputs         []state.AudioOutput `json:"audio_outputs,omitempty"`
+	Media                *state.Media        `json:"media,omitempty"`
+	Microphone           *state.Microphone   `json:"microphone,omitempty"`
+	MicrophoneRunning    bool                `json:"microphone_running"`
+	MicrophoneError      string              `json:"microphone_error,omitempty"`
 }
 
 // Apply overlays the session fields onto a full machine snapshot.
@@ -97,6 +102,12 @@ func (s *Snapshot) Apply(target *state.State) {
 	if s.AudioOutput != nil {
 		target.AudioOutput = s.AudioOutput
 	}
+	if len(s.AudioOutputs) > 0 {
+		target.AudioOutputs = s.AudioOutputs
+	}
+	if s.Media != nil {
+		target.Media = s.Media
+	}
 	target.Microphone = s.Microphone
 }
 
@@ -112,6 +123,7 @@ type Source interface {
 	Run(action string, params map[string]any) error
 	Notify(title, message string) error
 	UpdateSettings(settings Settings)
+	Artwork(hash string) ([]byte, string, bool)
 }
 
 type message struct {
@@ -127,19 +139,31 @@ type message struct {
 	Params   map[string]any `json:"params,omitempty"`
 	ID       int64          `json:"id,omitempty"`
 	Error    string         `json:"error,omitempty"`
+	Hash     string         `json:"hash,omitempty"`
+	Mime     string         `json:"mime,omitempty"`
+	Data     string         `json:"data,omitempty"`
 }
 
 // SessionActions lists the actions that must run inside the user session.
 func SessionActions() map[string]bool {
 	return map[string]bool{
-		"lock":              true,
-		"monitor_off":       true,
-		"logout":            true,
-		"set_volume":        true,
-		"set_mute":          true,
-		"launch_app":        true,
-		"launch_steam_game": true,
-		"launch_rdp":        true,
+		"lock":               true,
+		"monitor_off":        true,
+		"logout":             true,
+		"set_volume":         true,
+		"set_mute":           true,
+		"set_audio_output":   true,
+		"launch_app":         true,
+		"launch_steam_game":  true,
+		"launch_rdp":         true,
+		"media_play":         true,
+		"media_pause":        true,
+		"media_stop":         true,
+		"media_next":         true,
+		"media_previous":     true,
+		"media_seek":         true,
+		"media_play_preset":  true,
+		"media_play_content": true,
 	}
 }
 

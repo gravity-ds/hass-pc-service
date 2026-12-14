@@ -30,7 +30,7 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/ui"
 )
 
-var version = "0.4.3"
+var version = "0.5.0"
 
 const defaultHelperAddress = "127.0.0.1:8767"
 

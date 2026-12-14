@@ -11,11 +11,13 @@ type WindowInfo struct {
 	AccessibilityGranted bool
 }
 
-// AudioDevice describes the default output device.
+// AudioDevice describes one output device (or the default one).
 type AudioDevice struct {
+	ID         string
 	Name       string
 	Transport  string
 	Headphones bool
+	Default    bool
 }
 
 // NetworkInfo describes the active physical network.

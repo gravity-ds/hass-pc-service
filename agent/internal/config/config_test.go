@@ -46,3 +46,57 @@ func TestLoadOrCreateAndTokens(t *testing.T) {
 		t.Fatal("token was not removed")
 	}
 }
+
+func TestMediaPresetsAndActionGates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	store, err := LoadOrCreate(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{
+		"set_audio_output", "media_play", "media_pause", "media_stop",
+		"media_next", "media_previous", "media_seek", "media_play_preset",
+		"media_play_content",
+	} {
+		if !store.ActionAllowed(action) {
+			t.Fatalf("%s should be allowed without a danger gate", action)
+		}
+	}
+	if _, err := store.AddMediaPreset("", "spotify", "spotify:track:1"); err == nil {
+		t.Fatal("empty preset name should fail")
+	}
+	if _, err := store.AddMediaPreset("Bad", "unknown-app", "x"); err == nil {
+		t.Fatal("unknown preset type should fail")
+	}
+	preset, err := store.AddMediaPreset("Focus Mix", "Spotify", "spotify:playlist:abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preset.ID != "focus_mix" || preset.App != "spotify" {
+		t.Fatalf("unexpected preset: %+v", preset)
+	}
+	second, err := store.AddMediaPreset("Focus Mix", "auto", "https://example.com/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ID == preset.ID {
+		t.Fatalf("duplicate ids: %q", second.ID)
+	}
+	reloaded, err := LoadOrCreate(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, ok := reloaded.MediaPreset("focus mix")
+	if !ok || found.Content != "spotify:playlist:abc" {
+		t.Fatalf("preset not found by name: %+v ok=%v", found, ok)
+	}
+	if found, ok := reloaded.MediaPreset(second.ID); !ok || found.ID != second.ID {
+		t.Fatalf("preset not found by id: %+v ok=%v", found, ok)
+	}
+	if err := reloaded.RemoveMediaPreset(preset.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reloaded.MediaPreset(preset.ID); ok {
+		t.Fatal("preset was not removed")
+	}
+}

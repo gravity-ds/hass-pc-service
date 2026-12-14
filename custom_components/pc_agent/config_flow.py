@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import Any
 
 import voluptuous as vol
@@ -19,6 +20,7 @@ from .api import (
     PCAgentAuthError,
     PCAgentClient,
     PCAgentConnectionError,
+    PCAgentError,
 )
 from .const import (
     CONF_CODE,
@@ -28,15 +30,19 @@ from .const import (
     CONF_PORT,
     CONF_SCAN_INTERVAL,
     CONF_TOKEN,
+    CONF_WOL_BROADCAST,
+    CONF_WOL_PORT,
     DEFAULT_MIC_SCAN_INTERVAL,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_WOL_PORT,
     DOMAIN,
     MAX_MIC_SCAN_INTERVAL,
     MAX_SCAN_INTERVAL,
     MIN_MIC_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
 )
+from .helpers import stored_info, stored_wol
 
 
 def _user_schema(host: str = "", port: int = DEFAULT_PORT) -> vol.Schema:
@@ -72,6 +78,36 @@ class PCAgentConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     _discovered: dict[str, Any] | None = None
+
+    async def _new_entry_data(
+        self,
+        host: str,
+        port: int,
+        info: dict[str, Any],
+        pair: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Build entry data with everything offline startups need."""
+        data: dict[str, Any] = {
+            CONF_HOST: host,
+            CONF_PORT: port,
+            CONF_TOKEN: pair["token"],
+            CONF_DEVICE_ID: pair["device_id"],
+            "artwork_token": secrets.token_urlsafe(16),
+        }
+        snapshot = stored_info(info)
+        if snapshot:
+            data["info"] = snapshot
+        try:
+            client = PCAgentClient(
+                async_get_clientsession(self.hass), host, port, pair["token"]
+            )
+            state = await client.get_state()
+        except PCAgentError:
+            state = {}
+        wol = stored_wol(state.get("wake_on_lan") if isinstance(state, dict) else None)
+        if wol:
+            data["wol"] = wol
+        return data
 
     async def async_step_zeroconf(
         self, discovery_info: ZeroconfServiceInfo
@@ -141,12 +177,7 @@ class PCAgentConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
                     title=pair.get("name") or info.get("name") or name,
-                    data={
-                        CONF_HOST: host,
-                        CONF_PORT: port,
-                        CONF_TOKEN: pair["token"],
-                        CONF_DEVICE_ID: pair["device_id"],
-                    },
+                    data=await self._new_entry_data(host, port, info, pair),
                 )
 
         return self.async_show_form(
@@ -184,12 +215,7 @@ class PCAgentConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
                     title=pair.get("name") or info.get("name") or "PC Agent",
-                    data={
-                        CONF_HOST: host,
-                        CONF_PORT: port,
-                        CONF_TOKEN: pair["token"],
-                        CONF_DEVICE_ID: pair["device_id"],
-                    },
+                    data=await self._new_entry_data(host, port, info, pair),
                 )
         return self.async_show_form(
             step_id="user",
@@ -295,6 +321,10 @@ class PCAgentOptionsFlow(OptionsFlow):
         current_mic = self.config_entry.options.get(
             CONF_MIC_SCAN_INTERVAL, DEFAULT_MIC_SCAN_INTERVAL
         )
+        current_broadcast = self.config_entry.options.get(CONF_WOL_BROADCAST, "")
+        current_port = self.config_entry.options.get(
+            CONF_WOL_PORT, DEFAULT_WOL_PORT
+        )
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -308,6 +338,10 @@ class PCAgentOptionsFlow(OptionsFlow):
                         vol.Range(
                             min=MIN_MIC_SCAN_INTERVAL, max=MAX_MIC_SCAN_INTERVAL
                         ),
+                    ),
+                    vol.Optional(CONF_WOL_BROADCAST, default=current_broadcast): str,
+                    vol.Optional(CONF_WOL_PORT, default=current_port): vol.All(
+                        vol.Coerce(int), vol.Range(min=1, max=65535)
                     ),
                 }
             ),

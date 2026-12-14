@@ -46,7 +46,12 @@ import (
 
 // Actions returns the actions this platform can perform.
 func Actions() []string {
-	return []string{"lock", "sleep", "monitor_off", "logout", "shutdown", "restart", "set_volume", "set_mute"}
+	return []string{
+		"lock", "sleep", "monitor_off", "logout", "shutdown", "restart",
+		"set_volume", "set_mute", "set_audio_output",
+		"media_play", "media_pause", "media_stop", "media_next", "media_previous",
+		"media_seek", "media_play_preset", "media_play_content",
+	}
 }
 
 func IdleSeconds() (float64, bool) {
@@ -173,6 +178,15 @@ func Perform(action string, params map[string]any) error {
 			return fmt.Errorf("set_mute: missing or invalid muted")
 		}
 		return SetMute(muted)
+	case "set_audio_output":
+		id, ok := stringParam(params, "id")
+		if !ok || strings.TrimSpace(id) == "" {
+			return fmt.Errorf("set_audio_output: missing or invalid id")
+		}
+		return setAudioOutput(id)
+	case "media_play", "media_pause", "media_stop", "media_next", "media_previous",
+		"media_seek", "media_play_preset", "media_play_content":
+		return mediaCommand(action, params)
 	default:
 		return fmt.Errorf("unsupported action %q", action)
 	}

@@ -233,6 +233,10 @@ var pageTemplate = template.Must(template.New("index").Parse(`<!doctype html>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>
           {{.T.nav_applications}}
         </a>
+        <a class="nav-item" href="#media" data-nav="media">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+          {{.T.nav_media}}
+        </a>
         <a class="nav-item" href="#remote" data-nav="remote">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8"></path><path d="M12 17v4"></path></svg>
           {{.T.nav_remote}}
@@ -379,6 +383,45 @@ var pageTemplate = template.Must(template.New("index").Parse(`<!doctype html>
             <div class="actions-bar"><button class="btn primary" type="submit">{{.T.add_application}}</button></div>
           </form>
           <div class="muted small" style="margin-top:10px">{{.T.app_reload_note}}</div>
+        </div>
+      </section>
+
+      <section class="section" id="media" hidden>
+        <div class="section-head"><h2>{{.T.media_title}}</h2><p>{{.T.media_desc}}</p></div>
+        <div class="panel">
+          <h3>{{.T.media_presets}}</h3>
+          {{if .MediaPresets}}
+            <table class="table" style="margin-top:14px">
+              <thead><tr><th>{{.T.media_preset_name}}</th><th>{{.T.media_preset_app}}</th><th>{{.T.media_preset_content}}</th><th></th></tr></thead>
+              <tbody>
+                {{range .MediaPresets}}
+                <tr>
+                  <td><div class="app-row"><span><span class="app-name">{{.Name}}</span><span class="app-id">{{.ID}}</span></span></div></td>
+                  <td>{{.App}}</td>
+                  <td><pre class="app-command">{{.Content}}</pre></td>
+                  <td class="actions"><form method="post" action="/media/remove" onsubmit="return confirm('{{$.T.confirm_remove}}')"><input type="hidden" name="id" value="{{.ID}}"><button class="btn danger small" type="submit">{{$.T.remove}}</button></form></td>
+                </tr>
+                {{end}}
+              </tbody>
+            </table>
+          {{else}}
+            <div class="empty" style="margin-top:12px">{{.T.no_media_presets}}</div>
+          {{end}}
+        </div>
+        <div class="panel">
+          <h3>{{.T.add_media_preset}}</h3>
+          <p class="panel-desc">{{.T.media_help}}</p>
+          <form method="post" action="/media/add">
+            <div class="form-grid">
+              <label class="field">{{.T.media_preset_name}}<input type="text" name="name" required></label>
+              <label class="field">{{.T.media_preset_app}}<select name="app"><option value="auto">auto</option><option value="url">url</option><option value="spotify">spotify</option><option value="music">music</option><option value="yandex">yandex</option></select></label>
+            </div>
+            <div class="form-grid" style="margin-top:12px">
+              <label class="field">{{.T.media_preset_content}}<input type="text" name="content" required></label>
+            </div>
+            <div class="actions-bar"><button class="btn primary" type="submit">{{.T.add_media_preset}}</button></div>
+          </form>
+          <div class="muted small" style="margin-top:10px">{{.T.media_reload_note}}</div>
         </div>
       </section>
 
