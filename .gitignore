@@ -16,3 +16,4 @@ __pycache__/
 # Windows installer output
 dist/
 agent/pc-agent.exe
+agent/pc-agent-session.exe

@@ -37,7 +37,8 @@ Download `pc-agent-setup-<version>.exe` from the releases page and run it. The
 installer asks for elevation once and then:
 
 1. stops an old `PCAgent` service and any running helper;
-2. copies `pc-agent.exe` to `%ProgramFiles%\PC Agent`;
+2. copies `pc-agent.exe` and the GUI logon launcher `pc-agent-session.exe` to
+   `%ProgramFiles%\PC Agent`;
 3. runs `pc-agent.exe -install`, which creates `%ProgramData%\pc-agent` with an
    explicit ACL, migrates an existing per-user config (device identity and
    pairing tokens), registers the service for automatic start with
@@ -45,6 +46,11 @@ installer asks for elevation once and then:
    machine-wide `Run` entry that starts a helper for every user at logon and
    starts a helper in the current session;
 4. opens <http://127.0.0.1:8766> for pairing.
+
+The logon entry points to `pc-agent-session.exe`, a GUI-subsystem launcher that
+starts `pc-agent.exe -mode session` with `CREATE_NO_WINDOW`. A console binary
+started directly from the `Run` key would get a visible Windows Terminal window
+on Windows 11 even if it hides its console afterwards.
 
 Unattended install for images and deployment scripts:
 
@@ -69,7 +75,8 @@ The granular commands remain available for debugging:
 ```
 
 `-install-service` only registers the service. `-install-session` writes a
-per-user `Run` entry and is useful when the machine-wide entry was skipped.
+per-user `Run` entry pointing to `pc-agent-session.exe` and is useful when the
+machine-wide entry was skipped. Keep both binaries in `%ProgramFiles%\PC Agent`.
 Either way, open <http://127.0.0.1:8766>, generate a pairing code and add the
 integration in Home Assistant.
 
@@ -84,6 +91,7 @@ To upgrade by hand:
 ```powershell
 & "C:\Program Files\PC Agent\pc-agent.exe" -uninstall     # elevated, keeps data
 copy /Y pc-agent.exe "C:\Program Files\PC Agent\pc-agent.exe"
+copy /Y pc-agent-session.exe "C:\Program Files\PC Agent\pc-agent-session.exe"
 & "C:\Program Files\PC Agent\pc-agent.exe" -install       # elevated
 ```
 
@@ -120,8 +128,8 @@ For a clean removal including the device identity and paired tokens:
 - `Get-Content "$env:ProgramData\pc-agent\agent.log" -Tail 50` — service log.
 - `sc.exe query PCAgent` — service state.
 - `Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run"` —
-  machine-wide helper autostart entry (`PCAgentSession`). A stale per-user entry
-  is removed by `-install`.
+  machine-wide helper autostart entry (`PCAgentSession`) should point to
+  `pc-agent-session.exe`. A stale per-user entry is removed by `-install`.
 - `Get-Process pc-agent` — the service and one helper per logged-in session.
 - If the start fails with "Access is denied", the command was not run elevated.
 - If Home Assistant cannot connect, check the firewall rule and that nothing

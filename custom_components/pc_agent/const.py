@@ -2,7 +2,7 @@
 
 DOMAIN = "pc_agent"
 
-INTEGRATION_VERSION = "0.5.1"
+INTEGRATION_VERSION = "0.5.2"
 CARD_URL = "/pc_agent/pc-agent-card.js"
 CARD_DIRECTORY = "/pc_agent"
 

@@ -1,6 +1,7 @@
 ; PC Agent installer. Build with:
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=0.4.0 installer\pc-agent.iss
-; The agent binary must already be at dist\pc-agent.exe.
+; The agent binaries must already be at dist\pc-agent.exe and
+; dist\pc-agent-session.exe.
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
@@ -42,6 +43,7 @@ MinVersion=10.0.17763
 
 [Files]
 Source: "..\dist\pc-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\pc-agent-session.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\PC Agent settings"; Filename: "http://127.0.0.1:8766"

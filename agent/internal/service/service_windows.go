@@ -28,12 +28,28 @@ import (
 const Name = "PCAgent"
 
 const (
-	displayName     = "PC Agent"
-	description     = "Local API, sensors and session helpers for the Home Assistant PC Agent integration."
-	runKey          = `Software\Microsoft\Windows\CurrentVersion\Run`
-	runValue        = "PCAgentSession"
-	detachedProcess = 0x00000008
+	displayName         = "PC Agent"
+	description         = "Local API, sensors and session helpers for the Home Assistant PC Agent integration."
+	runKey              = `Software\Microsoft\Windows\CurrentVersion\Run`
+	runValue            = "PCAgentSession"
+	detachedProcess     = 0x00000008
+	sessionLauncherName = "pc-agent-session.exe"
 )
+
+// sessionLauncherPath returns the GUI-subsystem launcher installed next to the
+// agent. It starts pc-agent.exe -mode session with CREATE_NO_WINDOW, so the
+// logon Run entry does not open a visible Windows Terminal window.
+func sessionLauncherPath(executable string) string {
+	return filepath.Join(filepath.Dir(executable), sessionLauncherName)
+}
+
+func sessionAutostartCommand(executable string) (string, error) {
+	launcher := sessionLauncherPath(executable)
+	if _, err := os.Stat(launcher); err != nil {
+		return "", fmt.Errorf("session launcher %s is missing: %w", launcher, err)
+	}
+	return fmt.Sprintf(`"%s"`, launcher), nil
+}
 
 // Run starts the SCM dispatcher. It blocks until the service stops.
 func Run(run func(context.Context) error) error {
@@ -159,12 +175,15 @@ func waitForState(service *mgr.Service, wanted svc.State) {
 // it now. The per-user Run key needs no elevation, unlike a scheduled task that
 // would have to embed a quoted command line.
 func InstallSession(executable string) error {
+	command, err := sessionAutostartCommand(executable)
+	if err != nil {
+		return err
+	}
 	key, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
 	if err != nil {
 		return fmt.Errorf("open the per-user Run key: %w", err)
 	}
 	defer key.Close()
-	command := fmt.Sprintf(`"%s" -mode session`, executable)
 	if err := key.SetStringValue(runValue, command); err != nil {
 		return fmt.Errorf("register the session helper: %w", err)
 	}
@@ -205,12 +224,15 @@ func SessionTaskRunning() bool {
 // EnsureMachineAutostart starts one helper at logon for every user. The
 // machine-wide Run key is writable only by administrators.
 func EnsureMachineAutostart(executable string) error {
+	command, err := sessionAutostartCommand(executable)
+	if err != nil {
+		return err
+	}
 	key, _, err := registry.CreateKey(registry.LOCAL_MACHINE, runKey, registry.SET_VALUE)
 	if err != nil {
 		return fmt.Errorf("open the machine Run key: %w", err)
 	}
 	defer key.Close()
-	command := fmt.Sprintf(`"%s" -mode session`, executable)
 	if err := key.SetStringValue(runValue, command); err != nil {
 		return fmt.Errorf("register the machine-wide helper entry: %w", err)
 	}

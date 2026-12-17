@@ -5,23 +5,18 @@ import (
 )
 
 var (
-	procGetConsoleWindow      = kernel32.NewProc("GetConsoleWindow")
 	procGetConsoleProcessList = kernel32.NewProc("GetConsoleProcessList")
-	procShowWindow            = user32.NewProc("ShowWindow")
+	procFreeConsole           = kernel32.NewProc("FreeConsole")
 )
 
-const swHide = 0
-
-// HideOwnConsole hides the console window when this process is the only one
-// attached to it. That is the case when Windows starts the helper from the
-// logon Run entry, so no black terminal should stay on screen. When the helper
-// is launched from an existing terminal, the shell is also attached and the
-// console is left alone so logs stay visible for debugging.
+// HideOwnConsole detaches this process from its console when it is the only
+// one attached. That is the case when Windows starts the helper from a console
+// shell or directly from Explorer. Under Windows Terminal, hiding the HWND
+// from GetConsoleWindow only hides a pseudo console helper window, leaving the
+// terminal window open; detaching lets conhost and Windows Terminal close it.
+// When the helper is launched from an existing terminal, the shell is also
+// attached and the console is left alone so logs stay visible for debugging.
 func HideOwnConsole() {
-	window, _, _ := procGetConsoleWindow.Call()
-	if window == 0 {
-		return
-	}
 	var processes [8]uint32
 	count, _, _ := procGetConsoleProcessList.Call(
 		uintptr(unsafe.Pointer(&processes[0])),
@@ -30,5 +25,5 @@ func HideOwnConsole() {
 	if count != 1 {
 		return
 	}
-	procShowWindow.Call(window, swHide)
+	procFreeConsole.Call()
 }
