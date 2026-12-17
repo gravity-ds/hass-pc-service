@@ -129,9 +129,10 @@ Windows agent therefore runs in two roles:
 - `standalone` remains the default mode and the only one used on macOS and
   Linux today.
 
-The Inno Setup program in `installer/` copies the binary to `%ProgramFiles%`,
-runs `pc-agent.exe -install`, opens the firewall, registers the machine-wide
-logon helper and opens the local UI. Silent install is supported with Inno's
+The Inno Setup program in `installer/` copies `pc-agent.exe` and the GUI logon
+launcher `pc-agent-session.exe` to `%ProgramFiles%`, runs
+`pc-agent.exe -install`, opens the firewall, registers the machine-wide logon
+helper and opens the local UI. Silent install is supported with Inno's
 `/VERYSILENT` switch.
 
 See [SERVICE.md](SERVICE.md) for installation, firewall, upgrades and

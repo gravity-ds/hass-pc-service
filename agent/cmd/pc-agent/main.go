@@ -30,7 +30,7 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/ui"
 )
 
-var version = "0.5.1"
+var version = "0.5.2"
 
 const defaultHelperAddress = "127.0.0.1:8767"
 
@@ -170,6 +170,10 @@ func runFullInstall(logger *slog.Logger, installDir string, quiet bool) error {
 	sameBinary := strings.EqualFold(filepath.Clean(source), filepath.Clean(target))
 
 	if !sameBinary {
+		launcherSource := filepath.Join(filepath.Dir(source), "pc-agent-session.exe")
+		if _, err := os.Stat(launcherSource); err != nil {
+			return fmt.Errorf("session launcher %s is missing: %w", launcherSource, err)
+		}
 		// Remove the old service first so its executable is not locked while
 		// the new version is copied over it.
 		if err := service.Uninstall(); err != nil {
@@ -179,6 +183,9 @@ func runFullInstall(logger *slog.Logger, installDir string, quiet bool) error {
 			return fmt.Errorf("create %s: %w", installDir, err)
 		}
 		if err := copyExecutable(source, target); err != nil {
+			return err
+		}
+		if err := copyExecutable(launcherSource, filepath.Join(installDir, "pc-agent-session.exe")); err != nil {
 			return err
 		}
 		source = target
@@ -494,8 +501,8 @@ func runHost(ctx context.Context, store *config.Store, logger *slog.Logger, help
 
 // runSession runs the helper inside a logged-in desktop session.
 func runSession(logger *slog.Logger, hostAddress, tokenFile string) error {
-	// The logon Run entry starts the helper as a console process; hide that
-	// console so no terminal window stays on the desktop.
+	// Legacy Run entries and launches from Explorer start the helper as a
+	// console process; detach so no terminal window stays on the desktop.
 	platform.HideOwnConsole()
 	if tokenFile == "" {
 		path, err := config.DefaultTokenPath()

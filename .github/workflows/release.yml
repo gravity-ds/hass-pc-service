@@ -70,9 +70,11 @@ jobs:
             $env:GOOS = "windows"
             $env:GOARCH = $arch
             $binary = "..\dist\pc-agent-windows-$arch.exe"
+            $launcher = "..\dist\pc-agent-session.exe"
             go build -trimpath -ldflags "-s -w -X main.version=$version" -o $binary ./cmd/pc-agent
-            Compress-Archive -Path $binary -DestinationPath "..\dist\pc-agent-windows-$arch.zip" -Force
-            Remove-Item $binary -Force
+            go build -trimpath -ldflags "-s -w -H=windowsgui" -o $launcher ./cmd/pc-agent-session
+            Compress-Archive -Path $binary, $launcher -DestinationPath "..\dist\pc-agent-windows-$arch.zip" -Force
+            Remove-Item $binary, $launcher -Force
           }
       - uses: actions/upload-artifact@v7
         with:
@@ -100,6 +102,7 @@ jobs:
           $version = $env:VERSION -replace '^v', ''
           $env:CGO_ENABLED = "0"
           go build -trimpath -ldflags "-s -w -X main.version=$version" -o ..\dist\pc-agent.exe ./cmd/pc-agent
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o ..\dist\pc-agent-session.exe ./cmd/pc-agent-session
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup -y --no-progress

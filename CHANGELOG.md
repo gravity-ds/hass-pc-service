@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.2 - 2026-12-17
+
+- The Windows session helper now starts at logon through the GUI-subsystem
+  launcher `pc-agent-session.exe`, which starts `pc-agent.exe -mode session`
+  with `CREATE_NO_WINDOW`. This fixes a visible Windows Terminal window left on
+  the desktop when Windows Terminal is the default terminal application; hiding
+  the helper console with `ShowWindow` only hid a pseudo console window there.
+- The helper also detaches from its own console with `FreeConsole` when it is
+  the only attached process, closing the terminal window from older direct
+  `-mode session` logon entries.
+- The Windows installer and release zip now ship both `pc-agent.exe` and
+  `pc-agent-session.exe`; in-place `-install` copies the launcher as well.
+- Integration and agent version bumped to 0.5.2.
+
 ## 0.5.1 - 2026-12-14
 
 - Applications can now be edited from the local settings UI without changing
