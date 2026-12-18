@@ -59,7 +59,7 @@ jobs:
           SSID_HELPER_APP="$RUNNER_TEMP/SSIDHelper.app" ../scripts/build-ssid-helper.sh
       - name: Build macOS package
         env:
-          VERSION: "0.0.0-ci"
+          VERSION: "0.0.0"
         run: |
           set -euo pipefail
           CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
