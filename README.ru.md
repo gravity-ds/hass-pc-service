@@ -101,7 +101,7 @@ Assistant. Home Assistant опрашивает агент по локально�
 
 ### 1. Установить агент
 
-Скачай архив для своей ОС и архитектуры в
+Скачай установщик для своей ОС и архитектуры в
 [Releases](https://github.com/gravity-ds/hass-pc-service/releases).
 
 **macOS**
@@ -130,10 +130,28 @@ sudo rm -rf /Library/LaunchAgents/org.pcagent.agent.plist /usr/local/bin/pc-agen
   /usr/local/lib/pc-agent "/Applications/PC Agent SSID.app"
 ```
 
-Пакет пока не нотаризован. Если macOS блокирует загрузку, разреши её в
-**System Settings → Privacy & Security** или сними quarantine
-(`xattr -d com.apple.quarantine <файл>`). Чтобы запустить агент без установки,
-собери его из исходников (см. Linux ниже).
+**Предупреждение Gatekeeper (пакет не подписан).** Пакет не подписан Apple
+Developer ID и не нотаризован, поэтому macOS может написать, что не удалось
+подтвердить файл. Это ожидаемо; установить его бесплатно можно так:
+
+```bash
+# Терминал (рекомендуется): снять quarantine и запустить установщик
+xattr -d com.apple.quarantine ~/Downloads/pc-agent-setup-<версия>-arm64.pkg 2>/dev/null || true
+sudo installer -pkg ~/Downloads/pc-agent-setup-<версия>-arm64.pkg -target /
+```
+
+- **GUI (macOS 15+):** нажми **Готово** в предупреждении, открой
+  **Системные настройки → Конфиденциальность и безопасность**, прокрути до
+  раздела **Безопасность**, нажми **Всё равно открыть** рядом с пакетом и
+  подтверди пароль.
+- **Старые macOS:** правый клик по пакету в Finder → **Открыть** → ещё раз
+  **Открыть** в диалоге.
+- Если скачать файл через `curl` (а не через браузер), quarantine-атрибут не
+  появится, и `sudo installer -pkg ... -target /` сработает сразу.
+
+Чтобы запустить агент без установки, собери его из исходников (см. Linux ниже).
+Полностью убрать предупреждение можно только платной подписью Apple Developer
+ID и нотаризацией.
 
 **Windows**
 
