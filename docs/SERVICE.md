@@ -171,6 +171,18 @@ tail -n 50 "$HOME/Library/Application Support/pc-agent/agent.log"
 curl -s http://127.0.0.1:8765/api/v1/health
 ```
 
-The package is not notarized yet; approve it in **System Settings → Privacy &
-Security** if Gatekeeper blocks the download. Build a package locally with
+The package is not signed with an Apple Developer ID or notarized, so
+Gatekeeper may refuse to open it after a browser download. Free workarounds:
+
+```bash
+# Recommended: remove quarantine and install from Terminal
+xattr -d com.apple.quarantine ~/Downloads/pc-agent-setup-<version>-<arch>.pkg 2>/dev/null || true
+sudo installer -pkg ~/Downloads/pc-agent-setup-<version>-<arch>.pkg -target /
+```
+
+In the GUI (macOS 15+), click **Done**, open **System Settings → Privacy &
+Security → Security**, and choose **Open Anyway** for the package. On older
+macOS, right-click → **Open** → **Open**. Downloading with `curl` avoids the
+quarantine attribute altogether. Removing the warning entirely requires paid
+Apple Developer ID signing and notarization. Build a package locally with
 `scripts/build-macos-pkg.sh`.

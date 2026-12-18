@@ -107,7 +107,7 @@ system cannot do it. Contributions are welcome.
 
 ### 1. Install the agent
 
-Download the archive for your OS and architecture from
+Download the installer for your OS and architecture from
 [Releases](https://github.com/gravity-ds/hass-pc-service/releases).
 
 **macOS**
@@ -136,10 +136,27 @@ sudo rm -rf /Library/LaunchAgents/org.pcagent.agent.plist /usr/local/bin/pc-agen
   /usr/local/lib/pc-agent "/Applications/PC Agent SSID.app"
 ```
 
-The package is not notarized yet. If macOS blocks the download, allow it in
-**System Settings → Privacy & Security**, or remove the quarantine attribute
-(`xattr -d com.apple.quarantine <file>`). To run the agent without installing,
-build it from source (see Linux below).
+**Gatekeeper warning (unsigned package).** The package is not signed with an
+Apple Developer ID or notarized, so macOS may say it cannot verify the file.
+This is expected; use any of these free ways to install it:
+
+```bash
+# Terminal (recommended): remove the quarantine flag and run the installer
+xattr -d com.apple.quarantine ~/Downloads/pc-agent-setup-<version>-arm64.pkg 2>/dev/null || true
+sudo installer -pkg ~/Downloads/pc-agent-setup-<version>-arm64.pkg -target /
+```
+
+- **GUI (macOS 15+):** click **Done** in the warning, open
+  **System Settings → Privacy & Security**, scroll to **Security**, click
+  **Open Anyway** next to the package and confirm your password.
+- **Older macOS:** right-click the package in Finder, choose **Open**, then
+  **Open** again in the dialog.
+- Downloading with `curl` (instead of a browser) also skips the quarantine
+  attribute, after which `sudo installer -pkg ... -target /` works directly.
+
+To run the agent without installing, build it from source (see Linux below).
+Removing the warning completely requires paid Apple Developer ID signing and
+notarization.
 
 **Windows**
 
