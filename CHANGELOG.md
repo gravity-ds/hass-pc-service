@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.6.0 - 2026-12-18
+
+- New macOS installer `pc-agent-setup-<version>-<arch>.pkg`: installs the
+  agent to `/usr/local/bin/pc-agent`, registers the background LaunchAgent
+  `org.pcagent.agent` in `/Library/LaunchAgents` (starts right away and at
+  every login in the user's GUI session), installs `PC Agent SSID.app` in
+  Applications and keeps the per-user config/pairing on upgrades. The release
+  workflow now builds the package for arm64 and amd64.
+- GitHub release assets now contain only the installers: the Windows setup
+  `.exe` and the macOS `.pkg` packages for arm64 and amd64. GitHub's automatic
+  source code archives cover source builds; binary tar/zip archives, the HACS
+  zip and `checksums.txt` are no longer attached to releases.
+- Security: Home Assistant zeroconf discovery no longer updates the address of
+  an already configured agent from unauthenticated mDNS advertisements, so a
+  spoofed advertisement cannot redirect the stored bearer token.
+- Security: the integration reconfigure flow verifies the stored token with an
+  authenticated request to the new address before switching host/port, and
+  reports `invalid_auth` otherwise.
+- Security: the localhost settings UI now validates the Host header, rejects
+  cross-site `Origin`/`Sec-Fetch-Site` requests, and requires a SameSite=Strict
+  per-process CSRF cookie on POST. The GET catch-all no longer serves the
+  settings page for arbitrary paths.
+- Security: cover art MIME types are restricted to JPEG/PNG/WebP/GIF in the
+  agent API, session host and HA artwork proxy (with `nosniff`), preventing
+  HTML/SVG content from being served under the Home Assistant origin.
+- Security: the Windows service config file and service log are restricted to
+  SYSTEM and Administrators, so other local users cannot read token records
+  (or the session secret) from `config.json` or pairing codes from `agent.log`.
+  The UI no longer writes generated pairing codes to the log, and pairing codes
+  now expire after 10 minutes as documented.
+- Integration event listener now uses exponential backoff (5 s to 300 s) for
+  unreachable agents instead of logging a warning every 5 seconds.
+- Integration and agent version bumped to 0.6.0.
+
 ## 0.5.2 - 2026-12-17
 
 - The Windows session helper now starts at logon through the GUI-subsystem

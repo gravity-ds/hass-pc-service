@@ -2,6 +2,9 @@
 package ui
 
 import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -16,6 +19,8 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/state"
 )
 
+const csrfCookieName = "pc_agent_ui_csrf"
+
 type Server struct {
 	store     *config.Store
 	pairing   *pairing.Manager
@@ -23,10 +28,27 @@ type Server struct {
 	sessions  session.Source
 	version   string
 	logger    *slog.Logger
+	csrfToken string
 }
 
 func New(store *config.Store, pairingManager *pairing.Manager, collector *collect.Collector, version string, logger *slog.Logger, sessions session.Source) *Server {
-	return &Server{store: store, pairing: pairingManager, collector: collector, sessions: sessions, version: version, logger: logger}
+	return &Server{
+		store:     store,
+		pairing:   pairingManager,
+		collector: collector,
+		sessions:  sessions,
+		version:   version,
+		logger:    logger,
+		csrfToken: newCSRFToken(),
+	}
+}
+
+func newCSRFToken() string {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		panic("crypto/rand unavailable: " + err.Error())
+	}
+	return hex.EncodeToString(buf)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -59,9 +81,7 @@ func (s *Server) Handler() http.Handler {
 	return s.withLocalOrigin(mux)
 }
 
-// withLocalOrigin blocks cross-site form posts to the unauthenticated local UI.
-// Browsers send Origin on POST, so a random website cannot flip security
-// settings on localhost. Non-browser clients without Origin are still allowed.
+// formatUptime renders an uptime duration for the local UI.
 func formatUptime(seconds uint64, lang string) string {
 	if seconds == 0 {
 		return "—"
@@ -114,22 +134,57 @@ func formatNetwork(network state.Network) string {
 	return label
 }
 
+// withLocalOrigin protects the unauthenticated localhost UI from browser-based
+// attacks. A random per-process cookie is required on every state-changing
+// request (SameSite=Strict prevents cross-site forms from sending it), the
+// Host header must be loopback with the configured UI port (blocks DNS
+// rebinding), and cross-site Origin/Sec-Fetch-Site requests are rejected.
 func (s *Server) withLocalOrigin(next http.Handler) http.Handler {
 	port := s.store.Snapshot().UIPort
-	allowed := map[string]bool{
+	allowedHosts := map[string]bool{
+		fmt.Sprintf("127.0.0.1:%d", port): true,
+		fmt.Sprintf("localhost:%d", port): true,
+		fmt.Sprintf("[::1]:%d", port):     true,
+	}
+	allowedOrigins := map[string]bool{
 		fmt.Sprintf("http://127.0.0.1:%d", port): true,
 		fmt.Sprintf("http://localhost:%d", port): true,
 		fmt.Sprintf("http://[::1]:%d", port):     true,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			if origin := r.Header.Get("Origin"); origin != "" && !allowed[origin] {
-				http.Error(w, "cross-origin request blocked", http.StatusForbidden)
+		if !allowedHosts[strings.ToLower(strings.TrimSpace(r.Host))] {
+			http.Error(w, "invalid host", http.StatusForbidden)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && !allowedOrigins[origin] {
+			http.Error(w, "cross-origin request blocked", http.StatusForbidden)
+			return
+		}
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "cross-site request blocked", http.StatusForbidden)
+			return
+		}
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			cookie, err := r.Cookie(csrfCookieName)
+			if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(s.csrfToken)) != 1 {
+				http.SetCookie(w, &http.Cookie{
+					Name:     csrfCookieName,
+					Value:    s.csrfToken,
+					Path:     "/",
+					HttpOnly: true,
+					SameSite: http.SameSiteStrictMode,
+				})
+			}
+		} else if r.Method == http.MethodPost {
+			cookie, err := r.Cookie(csrfCookieName)
+			if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(s.csrfToken)) != 1 {
+				http.Error(w, "invalid CSRF token", http.StatusForbidden)
 				return
 			}
 		}
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -214,6 +269,10 @@ type pageData struct {
 }
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
 	cfg := s.store.Snapshot()
 	active, expires := s.pairing.Status()
 	clients := make([]clientView, 0, len(cfg.Tokens))
@@ -343,8 +402,8 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) startPairing(w http.ResponseWriter, r *http.Request) {
-	code, expires := s.pairing.Start()
-	s.logger.Info("pairing code generated", "code", code, "expires", expires.Format(time.RFC3339))
+	_, expires := s.pairing.Start()
+	s.logger.Info("pairing code generated", "expires", expires.Format(time.RFC3339))
 	http.Redirect(w, r, "/#connection", http.StatusSeeOther)
 }
 

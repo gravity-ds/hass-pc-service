@@ -36,6 +36,7 @@
     },
     "error": {
       "cannot_connect": "Could not connect to PC Agent. Check the address and that the agent is running.",
+      "invalid_auth": "The stored token was rejected by the new address. Check that it is the same PC Agent.",
       "invalid_code": "The pairing code is invalid, expired, or pairing is not active.",
       "too_many_attempts": "Too many pairing attempts. Generate a new code and try again.",
       "unknown": "Unexpected error."

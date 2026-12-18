@@ -133,9 +133,10 @@ class PCAgentConfigFlow(ConfigFlow, domain=DOMAIN):
         }
         if device_id:
             await self.async_set_unique_id(device_id)
-            self._abort_if_unique_id_configured(
-                updates={CONF_HOST: host, CONF_PORT: port}
-            )
+            # mDNS is unauthenticated; never rewrite an existing entry's address
+            # from discovery. Otherwise a spoofed advertisement could redirect
+            # Home Assistant (and its stored bearer token) to another host.
+            self._abort_if_unique_id_configured()
         self.context["title_placeholders"] = {"name": name or "PC Agent"}
         return await self.async_step_zeroconf_confirm()
 
@@ -284,8 +285,14 @@ class PCAgentConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             try:
                 info = await client.get_info()
+                # Require the stored token to be accepted by the new address
+                # before switching, so a wrong or hostile host cannot receive
+                # the bearer token on the next poll.
+                await client.get_state()
             except PCAgentConnectionError:
                 errors["base"] = "cannot_connect"
+            except PCAgentAuthError:
+                errors["base"] = "invalid_auth"
             except PCAgentAPIError:
                 errors["base"] = "unknown"
             else:

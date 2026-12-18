@@ -106,22 +106,34 @@ Assistant. Home Assistant опрашивает агент по локально�
 
 **macOS**
 
-```bash
-tar -xzf pc-agent-macos-arm64.tar.gz
-./pc-agent
-```
-
-На Intel Mac используй `pc-agent-macos-amd64.tar.gz`. Для SSID и деталей
-батареи запусти `SSIDHelper.app` и разреши **Location Services** для
-**PC Agent SSID**. Helper работает локально и пишет только имя текущей сети в
-каталог конфигурации агента.
-
-Релиз пока не нотаризован. Если macOS блокирует первый запуск, разреши
-`pc-agent` в **System Settings → Privacy & Security** или сними quarantine:
+Скачай `pc-agent-setup-<версия>-arm64.pkg` (Apple Silicon) или
+`pc-agent-setup-<версия>-amd64.pkg` (Intel) из
+[Releases](https://github.com/gravity-ds/hass-pc-service/releases) и открой
+установщик. Он копирует агент в `/usr/local/bin/pc-agent`, регистрирует фоновый
+LaunchAgent `org.pcagent.agent` в `/Library/LaunchAgents` (запускается сразу и
+автоматически при каждом входе в систему, без окна терминала) и кладёт
+`PC Agent SSID.app` в Applications. Открой <http://127.0.0.1:8766> для
+сопряжения; лог лежит в `~/Library/Application Support/pc-agent/agent.log`.
 
 ```bash
-xattr -d com.apple.quarantine ./pc-agent
+# тихая установка из терминала
+sudo installer -pkg pc-agent-setup-<версия>-arm64.pkg -target /
 ```
+
+Для Wi-Fi SSID и деталей батареи один раз запусти **PC Agent SSID** и разреши
+доступ к геолокации. Обновление сохраняет конфиг и пару — просто установи новый
+пакет поверх старого. Удаление:
+
+```bash
+launchctl bootout gui/$(id -u)/org.pcagent.agent 2>/dev/null || true
+sudo rm -rf /Library/LaunchAgents/org.pcagent.agent.plist /usr/local/bin/pc-agent \
+  /usr/local/lib/pc-agent "/Applications/PC Agent SSID.app"
+```
+
+Пакет пока не нотаризован. Если macOS блокирует загрузку, разреши её в
+**System Settings → Privacy & Security** или сними quarantine
+(`xattr -d com.apple.quarantine <файл>`). Чтобы запустить агент без установки,
+собери его из исходников (см. Linux ниже).
 
 **Windows**
 
@@ -145,8 +157,12 @@ anyway**. Ручная установка, firewall и обновление оп
 
 **Linux**
 
+Сборка из исходников (Go 1.26+):
+
 ```bash
-tar -xzf pc-agent-linux-amd64.tar.gz
+git clone https://github.com/gravity-ds/hass-pc-service.git
+cd hass-pc-service/agent
+CGO_ENABLED=0 go build -trimpath -o pc-agent ./cmd/pc-agent
 ./pc-agent
 ```
 
@@ -367,7 +383,7 @@ uv pip install --python .venv/bin/python pytest-homeassistant-custom-component r
 agent/                       Go-агент
 custom_components/pc_agent/  Интеграция Home Assistant (HACS)
 docs/                        Архитектура, шаблоны, скриншоты
-scripts/                     Локальная установка и helper SSID
+scripts/                     Локальная установка, helper SSID и сборка macOS pkg
 .github/workflows/           CI и релизы
 ```
 
@@ -381,7 +397,8 @@ scripts/                     Локальная установка и helper SSI
 - [x] Wi-Fi/Ethernet + helper SSID
 - [x] Двуязычный UI
 - [ ] Tray и автозапуск на всех платформах
-- [ ] Аналоги службы для macOS/Linux (LaunchAgent/systemd user unit)
+- [x] Фоновый LaunchAgent и `.pkg`-установщик для macOS
+- [ ] Аналог службы для Linux (systemd user unit)
 - [ ] Пейринг в один клик без ввода кода
 - [x] `media_player`, медиа-пресеты, переключение аудиовыхода, Wake on LAN
 - [ ] Обложки на Windows, TTS

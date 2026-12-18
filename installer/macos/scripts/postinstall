@@ -1,0 +1,30 @@
+#!/bin/bash
+# Install ownership and start the background agent for the console user right
+# away. /Library/LaunchAgents starts it for every user at subsequent logins.
+set -u
+
+LABEL="org.pcagent.agent"
+PLIST="/Library/LaunchAgents/$LABEL.plist"
+
+chown root:wheel /usr/local/bin/pc-agent /usr/local/lib/pc-agent/launch.sh "$PLIST" >/dev/null 2>&1 || true
+chmod 755 /usr/local/bin/pc-agent /usr/local/lib/pc-agent/launch.sh >/dev/null 2>&1 || true
+chmod 644 "$PLIST" >/dev/null 2>&1 || true
+if [ -d "/Applications/PC Agent SSID.app" ]; then
+  chown -R root:wheel "/Applications/PC Agent SSID.app" >/dev/null 2>&1 || true
+fi
+
+console_user="$(stat -f%Su /dev/console 2>/dev/null || true)"
+if [ -z "$console_user" ] || [ "$console_user" = "root" ] || [ "$console_user" = "loginwindow" ]; then
+  exit 0
+fi
+uid="$(id -u "$console_user" 2>/dev/null || true)"
+if [ -z "$uid" ]; then
+  exit 0
+fi
+
+launchctl bootout "gui/$uid/$LABEL" >/dev/null 2>&1 || true
+launchctl bootstrap "gui/$uid" "$PLIST" >/dev/null 2>&1 \
+  || launchctl load -w "$PLIST" >/dev/null 2>&1 \
+  || true
+launchctl kickstart -k "gui/$uid/$LABEL" >/dev/null 2>&1 || true
+exit 0

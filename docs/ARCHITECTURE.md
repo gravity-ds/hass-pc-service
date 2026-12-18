@@ -91,14 +91,15 @@ PC. Long-polling `/events` provides near-real-time triggers without a WebSocket.
 
 ### Planned agent work
 
-1. Tray icon and autostart per OS.
+1. Tray icon and autostart per OS (macOS `.pkg` + LaunchAgent shipped).
 2. Volume/mute on Linux (PulseAudio/PipeWire) and MPRIS media control.
 3. Windows cover art through pure-Go WinRT (SMTC thumbnail stream).
 4. Suspend/resume events and full session coverage on Linux; suspend/resume on
    Windows and macOS.
 5. Toast notifications with actions on Linux.
 6. TLS with self-signed cert + pinning.
-7. Installers, code signing/notarization, update checks.
+7. Code signing/notarization and update checks (Windows and macOS installers
+   shipped; signing pending).
 
 ## Service mode (Windows)
 

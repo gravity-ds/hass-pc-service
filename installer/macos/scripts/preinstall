@@ -1,0 +1,15 @@
+#!/bin/bash
+# Stop running LaunchAgents/instances before replacing the payload.
+set -u
+
+LABEL="org.pcagent.agent"
+
+for uid in $(ps -axo uid= | awk '{print $1}' | sort -u); do
+  case "$uid" in
+    ''|*[!0-9]*) continue ;;
+  esac
+  launchctl bootout "gui/$uid/$LABEL" >/dev/null 2>&1 || true
+done
+
+pkill -x pc-agent >/dev/null 2>&1 || true
+exit 0

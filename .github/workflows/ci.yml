@@ -51,6 +51,22 @@ jobs:
         run: go test ./...
       - name: Build
         run: go build ./...
+      - name: Build SSID helper
+        env:
+          SSID_HELPER_ARCH: amd64
+        run: |
+          set -euo pipefail
+          SSID_HELPER_APP="$RUNNER_TEMP/SSIDHelper.app" ../scripts/build-ssid-helper.sh
+      - name: Build macOS package
+        env:
+          VERSION: "0.0.0"
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+            -o "$RUNNER_TEMP/pc-agent" ./cmd/pc-agent
+          ../scripts/build-macos-pkg.sh "$VERSION" amd64 "$RUNNER_TEMP/pc-agent" \
+            "$RUNNER_TEMP/SSIDHelper.app" "$RUNNER_TEMP/pc-agent-ci.pkg"
+          pkgutil --payload-files "$RUNNER_TEMP/pc-agent-ci.pkg" >/dev/null
 
   agent-windows:
     name: Agent · Windows (CGO off)

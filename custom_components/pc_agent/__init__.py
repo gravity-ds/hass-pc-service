@@ -53,6 +53,15 @@ CARD_PATH = Path(__file__).parent / "www"
 CARD_REGISTERED = f"{DOMAIN}_card_registered"
 ARTWORK_VIEW_REGISTERED = f"{DOMAIN}_artwork_view_registered"
 
+ALLOWED_ARTWORK_MIME = {
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+}
+EVENT_RETRY_INITIAL = 5.0
+EVENT_RETRY_MAX = 300.0
+
 ACTIVITY_SENSORS = {
     "active_app",
     "active_window_title",
@@ -186,13 +195,21 @@ class PCAgentArtworkView(HomeAssistantView):
                 return web.Response(status=404)
             if not data or len(data) > 4 * 1024 * 1024:
                 return web.Response(status=404)
-            cached = (data, mime or "image/jpeg")
+            normalized = str(mime or "").split(";", 1)[0].strip().lower()
+            if normalized == "image/jpg":
+                normalized = "image/jpeg"
+            if normalized not in ALLOWED_ARTWORK_MIME:
+                return web.Response(status=404)
+            cached = (data, normalized)
             runtime.artwork_cache = {hash: cached}
         data, mime = cached
         return web.Response(
             body=data,
             content_type=mime or "image/jpeg",
-            headers={"Cache-Control": "public, max-age=86400"},
+            headers={
+                "Cache-Control": "public, max-age=86400",
+                "X-Content-Type-Options": "nosniff",
+            },
         )
 
 
@@ -362,6 +379,8 @@ async def _event_listener(
 ) -> None:
     """Long-poll agent events and dispatch them to event entities/triggers."""
     cursor = -1
+    delay = EVENT_RETRY_INITIAL
+    failures = 0
     _LOGGER.debug("PC Agent event listener started for %s", entry.title)
     while True:
         try:
@@ -370,10 +389,25 @@ async def _event_listener(
             _LOGGER.warning("PC Agent event listener auth failed: %s", err)
             return
         except PCAgentError as err:
-            _LOGGER.warning("PC Agent event listener error: %s", err)
-            await asyncio.sleep(5)
+            failures += 1
+            if failures == 1 or failures % 10 == 0:
+                _LOGGER.warning(
+                    "PC Agent event listener error: %s (retrying in %.0f s)",
+                    err,
+                    delay,
+                )
+            else:
+                _LOGGER.debug(
+                    "PC Agent event listener error: %s (retrying in %.0f s)",
+                    err,
+                    delay,
+                )
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, EVENT_RETRY_MAX)
             continue
 
+        failures = 0
+        delay = EVENT_RETRY_INITIAL
         cursor = int(payload.get("cursor", cursor))
         events = payload.get("events") or []
         if events:

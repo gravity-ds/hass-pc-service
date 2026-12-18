@@ -178,6 +178,54 @@ async def test_zeroconf_flow_skips_known_device(hass):
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+    # Unauthenticated mDNS discovery must not rewrite an existing entry.
+    assert entry.data[CONF_HOST] == "192.168.1.10"
+    assert entry.data[CONF_PORT] == 8765
+
+
+@pytest.mark.asyncio
+async def test_reconfigure_requires_valid_token(hass):
+    """Reconfigure must not switch hosts unless the stored token is accepted."""
+    from custom_components.pc_agent.api import PCAgentAuthError
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_HOST: "192.168.1.10",
+            CONF_PORT: 8765,
+            CONF_TOKEN: "token",
+            "device_id": "device-1",
+        },
+        unique_id="device-1",
+        title="Desktop",
+    )
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": entry.entry_id,
+        },
+    )
+    assert result["type"] is FlowResultType.FORM
+
+    with (
+        patch(
+            "custom_components.pc_agent.config_flow.PCAgentClient.get_info",
+            new=AsyncMock(return_value=INFO),
+        ),
+        patch(
+            "custom_components.pc_agent.config_flow.PCAgentClient.get_state",
+            new=AsyncMock(side_effect=PCAgentAuthError("rejected")),
+        ),
+    ):
+        failed = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_HOST: "192.168.1.99", CONF_PORT: 8765},
+        )
+    assert failed["type"] is FlowResultType.FORM
+    assert failed["errors"] == {"base": "invalid_auth"}
+    assert entry.data[CONF_HOST] == "192.168.1.10"
 
 
 @pytest.mark.asyncio
