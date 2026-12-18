@@ -190,9 +190,9 @@ func (h *Host) handle(conn net.Conn) {
 			if err != nil || len(data) == 0 || len(data) > 512*1024 {
 				continue
 			}
-			mime := msg.Mime
-			if mime == "" {
-				mime = "image/jpeg"
+			mime, ok := normalizeArtworkMime(msg.Mime)
+			if !ok {
+				continue
 			}
 			h.artworkMu.Lock()
 			if len(h.artwork) >= 6 {
@@ -299,6 +299,23 @@ func (h *Host) Run(action string, params map[string]any) error {
 // Notify shows a notification in the interactive session.
 func (h *Host) Notify(title, message string) error {
 	return h.Run("notify", map[string]any{"title": title, "message": message})
+}
+
+// normalizeArtworkMime restricts cover art to safe image types. A helper (or
+// a compromised agent process) must not be able to make the API serve HTML or
+// SVG under the Home Assistant origin.
+func normalizeArtworkMime(value string) (string, bool) {
+	mime := strings.ToLower(strings.TrimSpace(strings.SplitN(value, ";", 2)[0]))
+	switch mime {
+	case "":
+		return "image/jpeg", true
+	case "image/jpg":
+		return "image/jpeg", true
+	case "image/jpeg", "image/png", "image/webp", "image/gif":
+		return mime, true
+	default:
+		return "", false
+	}
 }
 
 // Artwork returns the cached cover art bytes for a media hash.

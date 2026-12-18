@@ -150,14 +150,31 @@ func (s *Server) mediaArtwork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "artwork not available")
 		return
 	}
-	if mime == "" {
-		mime = "image/jpeg"
+	mime, ok = normalizeArtworkMime(mime)
+	if !ok {
+		writeError(w, http.StatusNotFound, "not_found", "artwork not available")
+		return
 	}
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.Header().Set("ETag", `"`+hash+`"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
+}
+
+func normalizeArtworkMime(value string) (string, bool) {
+	mime := strings.ToLower(strings.TrimSpace(strings.SplitN(value, ";", 2)[0]))
+	switch mime {
+	case "":
+		return "image/jpeg", true
+	case "image/jpg":
+		return "image/jpeg", true
+	case "image/jpeg", "image/png", "image/webp", "image/gif":
+		return mime, true
+	default:
+		return "", false
+	}
 }
 
 // microphoneRunning reports capture from the session helper when hosted.

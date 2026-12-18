@@ -112,23 +112,34 @@ Download the archive for your OS and architecture from
 
 **macOS**
 
-```bash
-tar -xzf pc-agent-macos-arm64.tar.gz
-./pc-agent
-```
-
-On Intel Macs use `pc-agent-macos-amd64.tar.gz`. For Wi-Fi SSID and battery
-details, also launch `SSIDHelper.app` and allow Location Services for
-**PC Agent SSID**. The helper stays local and writes only the current network
-name to the agent's config directory.
-
-The release is not notarized yet. If macOS blocks the first launch, allow
-`pc-agent` in **System Settings → Privacy & Security**, or remove the quarantine
-attribute:
+Download `pc-agent-setup-<version>-arm64.pkg` (Apple Silicon) or
+`pc-agent-setup-<version>-amd64.pkg` (Intel) from
+[Releases](https://github.com/gravity-ds/hass-pc-service/releases) and open it.
+The installer copies the agent to `/usr/local/bin/pc-agent`, installs the
+background LaunchAgent `org.pcagent.agent` in `/Library/LaunchAgents` (started
+right away and automatically at every login, without a terminal window), and
+puts `PC Agent SSID.app` in Applications. Open <http://127.0.0.1:8766> to pair;
+the log is `~/Library/Application Support/pc-agent/agent.log`.
 
 ```bash
-xattr -d com.apple.quarantine ./pc-agent
+# unattended install from a terminal
+sudo installer -pkg pc-agent-setup-<version>-arm64.pkg -target /
 ```
+
+For Wi-Fi SSID and battery details, launch **PC Agent SSID** once and allow
+Location Services for it. Upgrades keep the config and pairing; install the
+new package over the old one. To remove it:
+
+```bash
+launchctl bootout gui/$(id -u)/org.pcagent.agent 2>/dev/null || true
+sudo rm -rf /Library/LaunchAgents/org.pcagent.agent.plist /usr/local/bin/pc-agent \
+  /usr/local/lib/pc-agent "/Applications/PC Agent SSID.app"
+```
+
+The package is not notarized yet. If macOS blocks the download, allow it in
+**System Settings → Privacy & Security**, or remove the quarantine attribute
+(`xattr -d com.apple.quarantine <file>`). To run the agent without installing,
+build it from source (see Linux below).
 
 **Windows**
 
@@ -153,8 +164,12 @@ are in [docs/SERVICE.md](docs/SERVICE.md).
 
 **Linux**
 
+Build from source (Go 1.26+):
+
 ```bash
-tar -xzf pc-agent-linux-amd64.tar.gz
+git clone https://github.com/gravity-ds/hass-pc-service.git
+cd hass-pc-service/agent
+CGO_ENABLED=0 go build -trimpath -o pc-agent ./cmd/pc-agent
 ./pc-agent
 ```
 
@@ -379,8 +394,8 @@ Build the macOS SSID helper:
 agent/                       Go agent
 custom_components/pc_agent/  Home Assistant integration (HACS)
 docs/                        Architecture, templates, screenshots
-installer/                   Inno Setup program for Windows
-scripts/                     Local install and helper build scripts
+installer/                   Windows Inno Setup and macOS pkg installer files
+scripts/                     Local install, helper and macOS pkg build scripts
 .github/workflows/           CI and release workflows
 ```
 
@@ -394,7 +409,8 @@ scripts/                     Local install and helper build scripts
 - [x] Wi-Fi/Ethernet + SSID helper
 - [x] Bilingual settings UI
 - [ ] Tray icon and autostart on all platforms
-- [ ] macOS/Linux service equivalents (LaunchAgent/systemd user unit)
+- [x] macOS background LaunchAgent and `.pkg` installer
+- [ ] Linux service equivalent (systemd user unit)
 - [ ] One-click pairing without entering the code
 - [x] `media_player`, media presets, audio output switching, Wake on LAN
 - [ ] Windows cover art, TTS

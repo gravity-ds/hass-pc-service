@@ -13,75 +13,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  linux:
-    name: Linux artifacts
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: agent
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: agent/go.mod
-          cache-dependency-path: agent/go.sum
-      - name: Build Linux binaries
-        env:
-          VERSION: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          mkdir -p ../dist
-          version="${VERSION#v}"
-          for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
-              go build -trimpath -ldflags "-s -w -X main.version=$version" \
-              -o "../dist/pc-agent-linux-$arch" ./cmd/pc-agent
-            tar -czf "../dist/pc-agent-linux-$arch.tar.gz" -C ../dist "pc-agent-linux-$arch"
-            rm "../dist/pc-agent-linux-$arch"
-          done
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-linux
-          path: dist/*.tar.gz
-          if-no-files-found: error
-
-  windows:
-    name: Windows artifacts
-    runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: agent
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: agent/go.mod
-          cache-dependency-path: agent/go.sum
-      - name: Build Windows binaries
-        env:
-          VERSION: ${{ github.ref_name }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          New-Item -ItemType Directory -Force -Path ..\dist | Out-Null
-          $version = $env:VERSION -replace '^v', ''
-          foreach ($arch in @("amd64", "arm64")) {
-            $env:CGO_ENABLED = "0"
-            $env:GOOS = "windows"
-            $env:GOARCH = $arch
-            $binary = "..\dist\pc-agent-windows-$arch.exe"
-            $launcher = "..\dist\pc-agent-session.exe"
-            go build -trimpath -ldflags "-s -w -X main.version=$version" -o $binary ./cmd/pc-agent
-            go build -trimpath -ldflags "-s -w -H=windowsgui" -o $launcher ./cmd/pc-agent-session
-            Compress-Archive -Path $binary, $launcher -DestinationPath "..\dist\pc-agent-windows-$arch.zip" -Force
-            Remove-Item $binary, $launcher -Force
-          }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-windows
-          path: dist/*.zip
-          if-no-files-found: error
-
   windows-installer:
     name: Windows installer
     runs-on: windows-latest
@@ -119,12 +50,12 @@ jobs:
           if (!(Test-Path "dist\pc-agent-setup-$version.exe")) { throw "installer was not produced" }
       - uses: actions/upload-artifact@v7
         with:
-          name: release-windows-installer
+          name: release-installer-windows
           path: dist/pc-agent-setup-*.exe
           if-no-files-found: error
 
-  macos:
-    name: macOS ${{ matrix.arch }}
+  macos-installer:
+    name: macOS installer (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
@@ -163,57 +94,44 @@ jobs:
           set -euo pipefail
           SSID_HELPER_APP="$RUNNER_TEMP/SSIDHelper.app" ../scripts/build-ssid-helper.sh
           file "$RUNNER_TEMP/SSIDHelper.app/Contents/MacOS/SSIDHelper"
-      - name: Package
+      - name: Build installer package
+        env:
+          VERSION: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          mkdir -p "../dist/macos-${{ matrix.arch }}"
-          cp ../dist/pc-agent "../dist/macos-${{ matrix.arch }}/pc-agent"
-          cp -R "$RUNNER_TEMP/SSIDHelper.app" "../dist/macos-${{ matrix.arch }}/SSIDHelper.app"
-          cp ../README.md "../dist/macos-${{ matrix.arch }}/README.md"
-          tar -czf "../dist/pc-agent-macos-${{ matrix.arch }}.tar.gz" \
-            -C "../dist/macos-${{ matrix.arch }}" .
-          rm -rf "../dist/macos-${{ matrix.arch }}" ../dist/pc-agent
+          version="${VERSION#v}"
+          ../scripts/build-macos-pkg.sh "$version" "${{ matrix.arch }}" ../dist/pc-agent \
+            "$RUNNER_TEMP/SSIDHelper.app" \
+            "../dist/pc-agent-setup-$version-${{ matrix.arch }}.pkg"
+          rm -f ../dist/pc-agent
       - uses: actions/upload-artifact@v7
         with:
-          name: release-macos-${{ matrix.arch }}
-          path: dist/pc-agent-macos-${{ matrix.arch }}.tar.gz
-          if-no-files-found: error
-
-  integration:
-    name: HACS integration artifact
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Package integration
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          cd custom_components
-          zip -r ../dist/pc_agent.zip pc_agent
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-integration
-          path: dist/pc_agent.zip
+          name: release-installer-macos-${{ matrix.arch }}
+          path: dist/pc-agent-setup-*-${{ matrix.arch }}.pkg
           if-no-files-found: error
 
   publish:
     name: Publish GitHub release
-    needs: [linux, windows, windows-installer, macos, integration]
+    needs: [windows-installer, macos-installer]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: release-*
+          pattern: release-installer-*
           path: dist
           merge-multiple: true
-      - name: Checksums
+      - name: Verify installers
         run: |
           set -euo pipefail
-          cd dist
-          sha256sum -- *.tar.gz *.zip *.exe > checksums.txt
-          cat checksums.txt
+          ls -l dist
+          test "$(find dist -maxdepth 1 -name 'pc-agent-setup-*.exe' | wc -l)" -ge 1
+          test "$(find dist -maxdepth 1 -name 'pc-agent-setup-*.pkg' | wc -l)" -ge 2
       - uses: softprops/action-gh-release@v3
         with:
-          files: dist/*
+          # Only installers are attached; GitHub adds the source code archives
+          # for the tag automatically.
+          files: |
+            dist/pc-agent-setup-*.exe
+            dist/pc-agent-setup-*.pkg
           generate_release_notes: true
           fail_on_unmatched_files: true

@@ -315,6 +315,23 @@ func utf16LE(value string) []byte {
 	return out
 }
 
+// ProtectFile restricts an existing file to SYSTEM and Administrators. It is
+// used for the service log, which can contain pairing codes.
+func ProtectFile(path string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "icacls.exe", path,
+		"/inheritance:r",
+		"/grant:r", "*S-1-5-18:F",
+		"/grant:r", "*S-1-5-32-544:F",
+	)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("restrict ACL on %s: %w: %s", path, err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
 // IsElevated reports whether the process runs with an administrator token.
 func IsElevated() bool {
 	return windows.GetCurrentProcessToken().IsElevated()

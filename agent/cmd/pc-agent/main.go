@@ -30,7 +30,7 @@ import (
 	"github.com/gravity-ds/hass-pc-service/agent/internal/ui"
 )
 
-var version = "0.5.2"
+var version = "0.6.0"
 
 const defaultHelperAddress = "127.0.0.1:8767"
 
@@ -547,6 +547,7 @@ func serviceLogger(base *slog.Logger, configPath, mode string) (*slog.Logger, fu
 	if err != nil {
 		return base, func() {}
 	}
+	_ = service.ProtectFile(logPath)
 	writer := io.MultiWriter(file, os.Stdout)
 	logger := slog.New(slog.NewTextHandler(writer, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	return logger, func() { file.Close() }

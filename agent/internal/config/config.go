@@ -164,6 +164,8 @@ func LoadOrCreate(path string) (*Store, error) {
 
 	changed := ensureDefaults(&cfg)
 	store := &Store{path: path, cfg: cfg}
+	// Tighten an existing service config on upgrade as well.
+	protectConfigFile(path)
 	if changed {
 		if err := store.saveLocked(); err != nil {
 			return nil, err
@@ -678,6 +680,7 @@ func (s *Store) saveLocked() error {
 		tmp.Close()
 		return fmt.Errorf("chmod temp config: %w", err)
 	}
+	protectConfigFile(tmpName)
 	if _, err := tmp.Write(append(raw, '\n')); err != nil {
 		tmp.Close()
 		return fmt.Errorf("write temp config: %w", err)
@@ -688,5 +691,6 @@ func (s *Store) saveLocked() error {
 	if err := os.Rename(tmpName, s.path); err != nil {
 		return fmt.Errorf("replace config: %w", err)
 	}
+	protectConfigFile(s.path)
 	return nil
 }

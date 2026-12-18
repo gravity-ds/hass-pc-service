@@ -20,7 +20,7 @@ var (
 )
 
 const (
-	codeTTL     = 30 * time.Minute
+	codeTTL     = 10 * time.Minute
 	maxAttempts = 5
 	codeLength  = 6
 )

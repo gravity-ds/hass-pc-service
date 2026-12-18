@@ -58,6 +58,32 @@ async def test_artwork_view_proxies_and_caches(hass):
     assert missing.status == 404
 
 
+@pytest.mark.asyncio
+async def test_artwork_view_rejects_non_image_mime(hass):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Desktop",
+        unique_id="device-1",
+        data={
+            CONF_HOST: "192.168.1.50",
+            CONF_PORT: 8765,
+            CONF_TOKEN: "test-token",
+            CONF_DEVICE_ID: "device-1",
+        },
+    )
+    entry.add_to_hass(hass)
+    client = SimpleNamespace(
+        get_artwork=AsyncMock(return_value=(b"<html><script>alert(1)</script></html>", "text/html"))
+    )
+    entry.runtime_data = SimpleNamespace(
+        client=client, artwork_token="secret-token", artwork_cache={}
+    )
+    view = PCAgentArtworkView(hass)
+
+    response = await view.get(None, entry.entry_id, "secret-token", "hash-1")
+    assert response.status == 404
+
+
 def test_magic_packet_accepts_common_mac_formats():
     expected = build_magic_packet("AA:BB:CC:DD:EE:FF")
     assert build_magic_packet("aa-bb-cc-dd-ee-ff") == expected

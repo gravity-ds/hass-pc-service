@@ -139,3 +139,38 @@ For a clean removal including the device identity and paired tokens:
   with `host.docker.internal` in that setup.
 - A helper without a token logs `read helper token ... is the service
   installed?` — install the service first or pass `-token-file`.
+
+## macOS background agent
+
+The macOS package `pc-agent-setup-<version>-<arch>.pkg` installs:
+
+- `/usr/local/bin/pc-agent` — the agent binary;
+- `/usr/local/lib/pc-agent/launch.sh` — log wrapper (per-user log in
+  `~/Library/Application Support/pc-agent/agent.log`, rotated at 5 MB);
+- `/Library/LaunchAgents/org.pcagent.agent.plist` — runs the agent in the
+  logged-in user's GUI session at every login (`LimitLoadToSessionType Aqua`,
+  `KeepAlive`), so Core Audio, window, lock, display and media sensors work;
+- `/Applications/PC Agent SSID.app` — optional Wi-Fi SSID helper.
+
+The postinstall script starts the LaunchAgent for the console user right away.
+The preinstall script unloads the LaunchAgent and stops an old `pc-agent`
+process before replacing files, so upgrades keep the per-user config and
+pairing in `~/Library/Application Support/pc-agent/`.
+
+Unattended install and upgrade:
+
+```bash
+sudo installer -pkg pc-agent-setup-<version>-<arch>.pkg -target /
+```
+
+Useful commands for troubleshooting:
+
+```bash
+launchctl print gui/$(id -u)/org.pcagent.agent | head -40
+tail -n 50 "$HOME/Library/Application Support/pc-agent/agent.log"
+curl -s http://127.0.0.1:8765/api/v1/health
+```
+
+The package is not notarized yet; approve it in **System Settings → Privacy &
+Security** if Gatekeeper blocks the download. Build a package locally with
+`scripts/build-macos-pkg.sh`.

@@ -31,6 +31,9 @@ func UninstallSession() error { return errUnsupported }
 // SessionTaskRunning is always false outside Windows.
 func SessionTaskRunning() bool { return false }
 
+// ProtectFile is a no-op outside Windows.
+func ProtectFile(string) error { return nil }
+
 // IsElevated is meaningless outside Windows.
 func IsElevated() bool { return true }
 
