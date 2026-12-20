@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/distatus/battery v0.11.0
 	github.com/gen2brain/malgo v0.11.28
-	github.com/go-ole/go-ole v1.2.6
+	github.com/go-ole/go-ole v1.3.0
 	github.com/libp2p/zeroconf/v2 v2.2.0
 	github.com/moutend/go-wca v0.3.0
 	github.com/shirou/gopsutil/v4 v4.26.11
